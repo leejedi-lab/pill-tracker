@@ -3,6 +3,14 @@
 이 파일은 Claude Code가 이 저장소에서 작업할 때 참고하는 지침입니다.
 사용자 기능 설명·Firebase 설정 절차는 [README.md](README.md)에 있으니 중복 기술하지 않습니다.
 
+## 문서
+
+문서는 [문서 표준](../../docs-standard/README.md)을 따릅니다. 프로젝트 단계는 **중**(혼자 쓰는 앱)입니다. **`docs/`는 `.gitignore` 대상입니다.** 이 저장소는 공개이고 `main`이 그대로 배포되므로 기획 문서는 이 컴퓨터에만 둡니다. `docs/`를 git에 넣지 마세요.
+
+- **먼저 읽을 문서:** [docs/status.md](docs/status.md) (지금 상태와 다음 할 일), [docs/README.md](docs/README.md) (문서 안내)
+- **작업을 마치면:** `docs/status.md`를 고칩니다. 배포했으면 `CHANGELOG.md` 맨 위에 추가합니다. 결정했으면 `docs/decisions/`에 새 파일을 만들고 `docs/README.md`의 목록에 넣습니다.
+- **기능 명세를 쓰는 때:** 화면이 새로 생기거나, 저장하는 데이터의 구조가 바뀌거나, 외부 서비스가 새로 붙거나, 핵심 로직이 바뀔 때 `docs/specs/`에 쓰고 승인받은 뒤 구현합니다.
+
 ## 프로젝트 개요
 
 개인용 복약 기록·재고 관리 PWA. 아이폰 홈 화면에 설치해 쓰는 것이 주 사용 형태입니다.
@@ -18,28 +26,9 @@
 
 ## 아키텍처
 
-| 파일 | 역할 |
-|---|---|
-| `index.html` | 정적 뼈대. `<main id="view">` 한 곳에 모든 화면을 그려 넣습니다. 탭바·`#modal-root`·숨김 파일 input만 고정 |
-| `app.js` | 앱 로직 전체(약 1,000줄). 상수 → 상태 → 유틸 → 렌더 → 모달 → 이벤트 위임 순으로 섹션 주석(`/* ── ── */`)이 구분되어 있습니다 |
-| `cloud.js` | 선택적 Firebase 동기화 모듈. `window.Cloud` 하나만 노출 |
-| `sw.js` | 서비스 워커. 네트워크 우선 + 캐시 폴백 |
-| `style.css` | 모바일 우선 CSS |
+파일 구성, 데이터 구조, 저장 위치는 [docs/architecture/overview.md](docs/architecture/overview.md)에 있습니다. 아래는 코드를 고칠 때 지켜야 하는 규칙입니다.
 
-### 데이터 모델
-
-```js
-state = {
-  meds: [{ id, name, dose, unit, slots: [], stock, lowDays, created }],
-  log:  { 'YYYY-MM-DD': { 'medId|slotId': timestamp } }
-}
-```
-
-저장 위치 — localStorage 3개 키가 전부입니다.
-
-- `pill-tracker-v1` (`STORE_KEY`) — 위 `state`
-- `pill-tracker-sync` (`SYNC_KEY`) — `{ mode: 'local'|'cloud', config, code }`
-- `pill-tracker-ui` (`UI_KEY`, **sessionStorage**) — 보던 탭과 입력 중이던 모달 초안. iOS가 앱 전환 후 웹앱을 다시 로드해도 입력이 날아가지 않게 하는 장치입니다
+- `pill-tracker-ui`(sessionStorage)는 iOS가 앱 전환 후 웹앱을 다시 로드해도 입력이 날아가지 않게 하는 장치입니다. 없애지 마세요.
 
 ### 렌더링·이벤트 패턴
 
@@ -85,5 +74,7 @@ state = {
 
 ## 알아둘 결정 사항
 
-- **푸시 알림을 구현하지 않습니다.** iOS 웹앱 푸시 대신 아이폰 단축어 자동화(특정 시간 → **"앱 열기"** 동작)로 처리하기로 했습니다. 단축어에서 "URL 열기"는 Safari 탭으로 열려 localStorage가 분리되므로 쓰면 안 됩니다.
-- **Firebase 연결은 아직 실사용 검증 전입니다.** 사용자가 본인 Firebase 프로젝트를 생성하지 않아 클라우드 경로는 코드상 완성 상태로만 있습니다. 이 영역을 수정하면 실기기 검증이 안 된다는 점을 전제하세요.
+결정의 배경과 결과는 [docs/decisions/](docs/README.md)에 있습니다. 코드를 고칠 때 바로 걸리는 것만 여기에 둡니다.
+
+- **푸시 알림을 구현하지 않습니다** ([결정 0003](docs/decisions/0003-shortcuts-instead-of-push.md)). 단축어에서 "URL 열기"는 Safari 탭으로 열려 localStorage가 분리되므로 쓰면 안 됩니다.
+- **Firebase 연결은 아직 실사용 검증 전입니다** ([결정 0004](docs/decisions/0004-optional-firebase-sync.md)). 이 영역을 수정하면 실기기 검증이 안 된다는 점을 전제하세요.
