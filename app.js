@@ -1077,6 +1077,8 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   // 새 버전이 대기 중이면 배너를 띄우고, 사용자가 누르면 교체 후 한 번만 새로고침한다.
   // 배너는 render() 밖(body 직속)에 두어 다시 그려져도 사라지지 않는다.
   let reloading = false;
+  // 처음 설치할 때도 clients.claim() 때문에 controllerchange 가 온다. 그때는 새로고침하지 않는다.
+  const hadController = !!navigator.serviceWorker.controller;
   const showUpdateBanner = (worker) => {
     if (document.getElementById('update-banner')) return;
     const bar = document.createElement('div');
@@ -1096,7 +1098,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     document.body.appendChild(bar);
   };
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (reloading) return;
+    if (reloading || !hadController) return;
     reloading = true;
     location.reload();
   });
