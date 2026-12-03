@@ -17,8 +17,8 @@ const SLOT_IDS = SLOTS.map(s => s.id);
 
 /* 앱 버전 / 배포일 — 새로 배포할 때마다 함께 갱신하세요.
    (sw.js의 CACHE_VERSION도 같이 올려야 기기에 새 버전이 반영됩니다.) */
-const APP_VERSION = '1.1.1';
-const BUILD_DATE = '2026-11-18';
+const APP_VERSION = '1.2.0';
+const BUILD_DATE = '2026-12-03';
 
 /* ── 상태 ─────────────────────────── */
 // state.meds: [{ id, name, dose, unit, slots:[], stock, lowDays, created }]
@@ -1074,7 +1074,45 @@ setInterval(() => {
 
 /* ── 서비스 워커 등록 (https/localhost에서만) ── */
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // 새 버전이 대기 중이면 배너를 띄우고, 사용자가 누르면 교체 후 한 번만 새로고침한다.
+  // 배너는 render() 밖(body 직속)에 두어 다시 그려져도 사라지지 않는다.
+  let reloading = false;
+  const showUpdateBanner = (worker) => {
+    if (document.getElementById('update-banner')) return;
+    const bar = document.createElement('div');
+    bar.id = 'update-banner';
+    bar.className = 'update-banner';
+    bar.setAttribute('role', 'status');
+    const msg = document.createElement('span');
+    msg.textContent = '새 버전이 있습니다';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = '새로고침';
+    btn.addEventListener('click', () => {
+      btn.disabled = true;
+      worker.postMessage({ type: 'SKIP_WAITING' });
+    });
+    bar.append(msg, btn);
+    document.body.appendChild(bar);
+  };
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloading) return;
+    reloading = true;
+    location.reload();
+  });
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    if (reg.waiting && navigator.serviceWorker.controller) showUpdateBanner(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const nw = reg.installing;
+      if (!nw) return;
+      nw.addEventListener('statechange', () => {
+        if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdateBanner(nw);
+      });
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') reg.update().catch(() => {});
+    });
+  }).catch(() => {});
 }
 
 render();

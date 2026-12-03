@@ -460,3 +460,35 @@ main {
   color: #fff;
   font-weight: 700;
 }
+
+/* ── 새 버전 알림 배너 (탭바 위) ───── */
+.update-banner {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(env(safe-area-inset-bottom) + 76px);
+  max-width: 536px;
+  margin: 0 auto;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 10px 10px 16px;
+  background: var(--text);
+  color: #fff;
+  border-radius: var(--radius);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+  font-size: 0.9rem;
+  font-weight: 600;
+  animation: fadeIn 0.18s ease;
+}
+.update-banner button {
+  padding: 8px 14px;
+  background: var(--primary);
+  color: #fff;
+  border-radius: 12px;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.update-banner button:disabled { opacity: 0.6; }
