@@ -492,3 +492,23 @@ main {
   font-weight: 700;
 }
 .update-banner button:disabled { opacity: 0.6; }
+
+/* ── 복약안내문 등록 / 주의점 ── */
+.field textarea.plain { font-family: inherit; font-size: 0.9rem; line-height: 1.5; }
+.rx-open-btn { margin-top: 10px; }
+.rx-wide { width: 100%; margin-top: 8px; padding: 12px; text-align: center; }
+.rx-guide { font-size: 0.85rem; color: var(--text-sub); line-height: 1.6; margin-bottom: 16px; }
+.rx-msg { font-size: 0.85rem; color: var(--primary-dark); margin-bottom: 8px; }
+.rx-err { font-size: 0.85rem; color: var(--danger); font-weight: 700; margin-bottom: 8px; white-space: pre-wrap; }
+.rx-card { margin-bottom: 14px; padding: 14px; }
+.rx-on { display: block; font-weight: 700; margin-bottom: 8px; }
+.rx-usage { font-size: 0.82rem; color: var(--text-sub); background: var(--bg); border-radius: 10px; padding: 8px 10px; margin-bottom: 12px; white-space: pre-wrap; }
+.rx-warn { font-size: 0.82rem; color: var(--danger); font-weight: 700; margin: 6px 0 10px; }
+.rx-warn-tag { color: var(--danger); font-weight: 800; font-size: 0.78rem; }
+.rx-end { font-weight: 600; color: var(--primary-dark); }
+.rx-btns { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; }
+.rx-btns .btn-save, .rx-btns .btn-cancel { padding: 15px; border-radius: 14px; font-weight: 700; }
+.slot-hint { font-size: 0.82rem; color: var(--danger); margin-top: 8px; }
+.med-note, .dose-note { font-size: 0.82rem; color: var(--text-sub); white-space: pre-wrap; line-height: 1.5; }
+.med-note { margin: 8px 0; }
+.dose-note { font-size: 0.75rem; margin-top: 2px; }

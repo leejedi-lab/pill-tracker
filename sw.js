@@ -1,12 +1,13 @@
 // 복약 체크 서비스 워커 — 앱 셸 캐싱(오프라인 지원)
 // 파일을 수정하면 CACHE_VERSION을 올려야 기존 사용자에게 새 버전이 배포됩니다.
-const CACHE_VERSION = 'pill-tracker-v8';
+const CACHE_VERSION = 'pill-tracker-v9';
 const SHELL = [
   './',
   './index.html',
   './style.css',
   './app.js',
   './cloud.js',
+  './rx.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',

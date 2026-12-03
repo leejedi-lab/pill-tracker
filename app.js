@@ -7,7 +7,7 @@ const SLOTS = [
   { id: 'evening', label: '저녁', icon: '🌆' },
   { id: 'night',   label: '취침 전', icon: '🌙' },
 ];
-const UNITS = ['정', '캡슐', '포', 'ml'];
+const UNITS = ['정', '캡슐', '포', 'ml', '회분'];
 const STORE_KEY = 'pill-tracker-v1';
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 // 외부 데이터 정규화(normalizeState)용 — loadState()보다 먼저 선언돼 있어야 한다
@@ -17,11 +17,12 @@ const SLOT_IDS = SLOTS.map(s => s.id);
 
 /* 앱 버전 / 배포일 — 새로 배포할 때마다 함께 갱신하세요.
    (sw.js의 CACHE_VERSION도 같이 올려야 기기에 새 버전이 반영됩니다.) */
-const APP_VERSION = '1.2.0';
-const BUILD_DATE = '2026-12-03';
+const APP_VERSION = '1.3.0';
+const BUILD_DATE = '2026-12-04';
 
 /* ── 상태 ─────────────────────────── */
-// state.meds: [{ id, name, dose, unit, slots:[], stock, lowDays, created }]
+// state.meds: [{ id, name, dose, unit, slots:[], stock, lowDays, endDate, note, active, created }]
+//   note: 주의점(500자까지). slots가 비면 '필요할 때' 약 — 오늘 탭에는 뜨지 않는다.
 // state.log:  { 'YYYY-MM-DD': { 'medId|slotId': timestamp } }
 let state = loadState();
 
@@ -160,6 +161,7 @@ function normalizeMed(m) {
     unit: String(m.unit ?? '정').slice(0, 20),
     slots,
     stock: toInt(m.stock, 0, 10000000, 0),
+    note: typeof m.note === 'string' ? m.note.slice(0, 500) : '',
     lowDays: toInt(m.lowDays, 1, 3650, 3),
     endDate: (typeof m.endDate === 'string' && DATE_RE.test(m.endDate)) ? m.endDate : null,
     active: m.active !== false,
@@ -341,6 +343,7 @@ function renderToday() {
           <span class="dose-check">✓</span>
           <span class="dose-info">
             <div class="dose-name">${esc(m.name)}</div>
+            ${m.note ? `<div class="dose-note">${esc(m.note)}</div>` : ''}
             <div class="dose-meta">${m.dose}${esc(m.unit)} ·
               <span class="${low ? 'low' : ''}">남은 약 ${m.stock}${esc(m.unit)}</span>
             </div>
@@ -408,12 +411,15 @@ function renderMeds() {
           <div>
             <div class="med-name">${esc(m.name)} ${statusChip}</div>
             <div class="med-chips">
-              ${m.slots.map(s => `<span class="chip primary">${slotLabel(s)}</span>`).join('')}
+              ${m.slots.length
+                ? m.slots.map(s => `<span class="chip primary">${slotLabel(s)}</span>`).join('')
+                : `<span class="chip">필요할 때</span>`}
               <span class="chip">1회 ${m.dose}${esc(m.unit)}</span>
               ${periodChip}
             </div>
           </div>
         </div>
+        ${m.note ? `<div class="med-note">${esc(m.note)}</div>` : ''}
         <div class="stock-row">
           <div class="stock-num ${low && status === 'active' ? 'low' : ''}">
             ${m.stock}${esc(m.unit)} 남음
@@ -434,6 +440,7 @@ function renderMeds() {
 
   view.innerHTML = html
     + `<button class="btn-primary" data-action="add">＋ 약 추가</button>`
+    + `<button class="btn-primary rx-open-btn" data-action="rx-open">📷 복약안내문으로 추가</button>`
     + syncCardHtml()
     + `<div class="card backup-card">
          <div class="backup-title">데이터 백업</div>
@@ -526,7 +533,7 @@ function openMedForm(med, draft) {
   const isEdit = !!med;
   // sessionStorage에서 복원한 초안도 외부 데이터로 취급해 정규화
   const m = (draft && normalizeMed(draft)) || med
-    || { name: '', dose: 1, unit: '정', slots: ['morning'], stock: 30, lowDays: 3 };
+    || { name: '', dose: 1, unit: '정', slots: ['morning'], stock: 30, lowDays: 3, note: '' };
 
   ui.modal = { kind: 'med', medId: isEdit ? med.id : null, draft: { ...m } };
   saveUi();
@@ -547,6 +554,7 @@ function openMedForm(med, draft) {
                       data-action="slot-toggle" data-slot="${s.id}">${s.icon} ${s.label}</button>
             `).join('')}
           </div>
+          <div class="slot-hint" id="slot-hint"${m.slots.length ? ' style="display:none"' : ''}>복용 시간을 고르지 않으면 오늘 탭에 뜨지 않아요</div>
         </div>
         <div class="field-row">
           <div class="field">
@@ -587,6 +595,10 @@ function openMedForm(med, draft) {
             <label style="display:block;font-size:0.85rem;font-weight:700;color:var(--text-sub);margin:10px 0 6px">복용 종료일 (이 날까지 복용)</label>
             <input type="date" id="f-enddate" value="${m.endDate || ''}">
           </div>
+        </div>
+        <div class="field">
+          <label>주의점</label>
+          <textarea id="f-note" rows="3" maxlength="500" placeholder="예: 식후 30분, 졸음 주의">${esc(m.note || '')}</textarea>
         </div>
         <div class="modal-btns">
           <button class="btn-cancel" data-action="modal-close">취소</button>
@@ -636,6 +648,7 @@ function captureMedDraft() {
     lowDays: parseInt(get('f-lowdays').value, 10) || 3,
     slots: [...modalRoot.querySelectorAll('.slot-opt.on:not(.period-opt)')].map(b => b.dataset.slot),
     endDate: (fixed && endInput && endInput.value) ? endInput.value : null,
+    note: get('f-note') ? get('f-note').value : '',
   };
   saveUi();
 }
@@ -650,16 +663,16 @@ function saveMedForm(medId) {
   const fixed = modalRoot.querySelector('.period-opt.on[data-mode="fixed"]');
   const endInput = document.getElementById('f-enddate');
   const endDate = (fixed && endInput && endInput.value) ? endInput.value : null;
+  const note = document.getElementById('f-note').value.slice(0, 500);
 
   if (!name) { document.getElementById('f-name').focus(); return; }
-  if (slots.length === 0) return;
 
   if (medId) {
     const med = state.meds.find(m => m.id === medId);
-    Object.assign(med, { name, dose, unit, stock, lowDays, slots, endDate });
+    Object.assign(med, { name, dose, unit, stock, lowDays, slots, endDate, note });
   } else {
     state.meds.push({
-      id: uid(), name, dose, unit, stock, lowDays, slots, endDate,
+      id: uid(), name, dose, unit, stock, lowDays, slots, endDate, note,
       active: true,
       created: dateKey(new Date()),
     });
@@ -667,6 +680,277 @@ function saveMedForm(medId) {
   saveState();
   closeModal();
   render();
+}
+
+/* ── 모달: 복약안내문으로 약 등록 (rx.js 사용) ─────────
+   ui.modal = { kind:'rx', step:'ask'|'review', reply, startDate, dispensedDate, items }
+   입력 도중에는 창 전체를 다시 그리지 않는다(포커스 유지). 토글·재고·종료일은 해당 요소만 고친다. */
+const RX_UNSURE_FIELD = {
+  name: 'name', amount: 'dose', unit: 'unit', timesPerDay: 'slots', slots: 'slots', days: 'days', caution: 'note',
+};
+
+function rxWarnTag(item, field) {
+  const hit = (item.unsure || []).some(k => RX_UNSURE_FIELD[k] === field);
+  return hit ? ' <span class="rx-warn-tag">확인 필요</span>' : '';
+}
+
+function rxEndText(item, startDate) {
+  if (item.days == null) return '계속 복용';
+  const end = window.Rx ? Rx.endDateFor(startDate, item.days) : null;
+  return end ? `~${end.slice(5).replace('-', '/')}까지` : '계속 복용';
+}
+
+function openRxModal() {
+  if (!window.Rx) { alert('등록 기능을 불러오지 못했어요. 앱을 다시 열어 주세요.'); return; }
+  ui.modal = { kind: 'rx', step: 'ask', reply: '', startDate: dateKey(new Date()), dispensedDate: null, items: [] };
+  saveUi();
+  renderRx();
+}
+
+function renderRx() {
+  const md = ui.modal;
+  if (!md || md.kind !== 'rx') return;
+  modalRoot.innerHTML = md.step === 'review' ? rxReviewHtml(md) : rxAskHtml(md);
+}
+
+function rxAskHtml(md) {
+  return `
+    <div class="modal-overlay">
+      <div class="modal-sheet">
+        <h2>복약안내문으로 약 추가</h2>
+        <div class="field">
+          <label>① 이 질문을 복사하세요</label>
+          <textarea id="rx-prompt" class="plain" rows="5" readonly>${esc(Rx.buildPrompt())}</textarea>
+          <button type="button" class="btn-sm rx-wide" data-action="rx-copy">질문 복사</button>
+        </div>
+        <p class="rx-guide">② AI 앱(Claude, ChatGPT, Gemini 등)에서 새 대화를 열고, 안내문 사진을 첨부한 뒤 질문을 붙여 넣어 보내세요. 이름과 주민등록번호 부분은 가리고 찍어도 됩니다.</p>
+        <div class="field">
+          <label>③ AI의 답을 붙여 넣으세요</label>
+          <textarea id="rx-reply" class="plain" rows="6" maxlength="20000" placeholder="여기에 답을 붙여 넣기">${esc(md.reply)}</textarea>
+          <button type="button" class="btn-sm rx-wide" data-action="rx-paste">붙여 넣기</button>
+        </div>
+        <div class="rx-msg" id="rx-msg" role="status"></div>
+        <div class="rx-err" id="rx-err" role="alert"></div>
+        <div class="modal-btns">
+          <button class="btn-cancel" data-action="modal-close">취소</button>
+          <button class="btn-save" data-action="rx-parse">읽어 오기</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function rxCardHtml(it, i, md) {
+  const dup = it.name.trim() && state.meds.some(m => m.name.trim() === it.name.trim());
+  const units = UNITS.includes(it.unit) ? UNITS : [...UNITS, it.unit];
+  return `
+    <div class="card rx-card" id="rx-card-${i}">
+      <label class="rx-on"><input type="checkbox" data-idx="${i}" data-f="on"${it.on ? ' checked' : ''}> 등록</label>
+      <div class="rx-usage">안내문: ${esc(it.usageText) || '(적힌 용법 없음)'}</div>
+      ${dup ? '<div class="rx-warn">같은 이름의 약이 이미 있어요.</div>' : ''}
+      <div class="field">
+        <label>약 이름${rxWarnTag(it, 'name')}</label>
+        <input type="text" id="rx-name-${i}" data-idx="${i}" data-f="name" value="${esc(it.name)}">
+      </div>
+      <div class="field">
+        <label>복용 시간${rxWarnTag(it, 'slots')}</label>
+        <div class="slot-picker">
+          ${SLOTS.map(s => `
+            <button type="button" class="slot-opt${it.slots.includes(s.id) ? ' on' : ''}"
+                    data-action="slot-toggle" data-idx="${i}" data-slot="${s.id}">${s.icon} ${s.label}</button>
+          `).join('')}
+        </div>
+        ${it.irregular ? '<div class="rx-warn">매일 먹는 약이 아닐 수 있어요. 복용 시간을 직접 골라 주세요.</div>' : ''}
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>1회 복용량${rxWarnTag(it, 'dose')}</label>
+          <input type="number" data-idx="${i}" data-f="dose" value="${Number(it.dose)}" min="1" inputmode="numeric">
+        </div>
+        <div class="field">
+          <label>단위${rxWarnTag(it, 'unit')}</label>
+          <select data-idx="${i}" data-f="unit">
+            ${units.map(u => `<option value="${esc(u)}"${u === it.unit ? ' selected' : ''}>${esc(u)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>투약일수${rxWarnTag(it, 'days')} <span class="rx-end" id="rx-end-${i}">${esc(rxEndText(it, md.startDate))}</span></label>
+          <input type="number" data-idx="${i}" data-f="days" value="${it.days == null ? '' : Number(it.days)}" min="1" max="365" inputmode="numeric" placeholder="비우면 계속 복용">
+        </div>
+        <div class="field">
+          <label>재고</label>
+          <input type="number" id="rx-stock-${i}" data-idx="${i}" data-f="stock" value="${it.stock == null ? '' : Number(it.stock)}" min="0" inputmode="numeric">
+        </div>
+      </div>
+      <div class="field">
+        <label>주의점${rxWarnTag(it, 'note')}</label>
+        <textarea class="plain" rows="3" maxlength="500" data-idx="${i}" data-f="note">${esc(it.note)}</textarea>
+      </div>
+    </div>`;
+}
+
+function rxReviewHtml(md) {
+  const n = md.items.filter(it => it.on).length;
+  return `
+    <div class="modal-overlay">
+      <div class="modal-sheet">
+        <h2>안내문과 비교해 확인</h2>
+        <div class="field">
+          <label>복용 시작일${md.dispensedDate ? ` <span class="rx-end">(조제일 ${esc(md.dispensedDate)})</span>` : ''}</label>
+          <input type="date" id="rx-start" value="${esc(md.startDate)}">
+        </div>
+        ${md.items.map((it, i) => rxCardHtml(it, i, md)).join('')}
+        <div class="rx-btns">
+          <button class="btn-save" id="rx-submit" data-action="rx-register">안내문과 대조했어요 · ${n}개 등록</button>
+          <button class="btn-cancel" data-action="rx-back">다시 붙여 넣기</button>
+          <button class="btn-cancel" data-action="modal-close">취소</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function rxSetMsg(id, text) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = text;
+}
+
+function rxCopyPrompt() {
+  const text = Rx.buildPrompt();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text)
+      .then(() => rxSetMsg('rx-msg', '질문을 복사했어요.'))
+      .catch(() => rxSetMsg('rx-msg', '복사하지 못했어요. 위 글 상자를 길게 눌러 복사해 주세요.'));
+  } else {
+    rxSetMsg('rx-msg', '복사하지 못했어요. 위 글 상자를 길게 눌러 복사해 주세요.');
+  }
+}
+
+function rxPasteReply() {
+  const fail = () => rxSetMsg('rx-msg', '붙여 넣지 못했어요. 칸을 길게 눌러 직접 붙여 넣어 주세요.');
+  if (!(navigator.clipboard && navigator.clipboard.readText)) { fail(); return; }
+  navigator.clipboard.readText().then(t => {
+    const box = document.getElementById('rx-reply');
+    if (!box || !ui.modal || ui.modal.kind !== 'rx') return;
+    box.value = String(t).slice(0, 20000);
+    ui.modal.reply = box.value;
+    saveUi();
+    rxSetMsg('rx-msg', '');
+  }).catch(fail);
+}
+
+function rxParseReply() {
+  const md = ui.modal;
+  const box = document.getElementById('rx-reply');
+  if (box) md.reply = box.value;
+  const res = Rx.parseReply(md.reply, dateKey(new Date()));
+  if (!res || !res.ok) {
+    rxSetMsg('rx-err', (res && res.message) || '답을 읽지 못했어요.');
+    saveUi();
+    return;
+  }
+  md.dispensedDate = res.dispensedDate || null;
+  md.startDate = md.dispensedDate || dateKey(new Date());
+  md.items = res.items;
+  md.step = 'review';
+  saveUi();
+  renderRx();
+}
+
+function rxRefreshItem(i) {
+  const md = ui.modal;
+  const it = md.items[i];
+  if (!it.stockEdited) {
+    it.stock = Rx.calcStock(it);
+    const st = document.getElementById(`rx-stock-${i}`);
+    if (st) st.value = it.stock == null ? '' : it.stock;
+  }
+  rxSetMsg(`rx-end-${i}`, rxEndText(it, md.startDate));
+}
+
+function rxUpdateCount() {
+  const btn = document.getElementById('rx-submit');
+  if (btn) btn.textContent = `안내문과 대조했어요 · ${ui.modal.items.filter(it => it.on).length}개 등록`;
+}
+
+function rxSlotToggled(el) {
+  const i = parseInt(el.dataset.idx, 10);
+  const it = ui.modal.items[i];
+  if (!it) return;
+  const card = document.getElementById(`rx-card-${i}`);
+  it.slots = SLOT_IDS.filter(id => card.querySelector(`.slot-opt.on[data-slot="${id}"]`));
+  rxRefreshItem(i);
+  saveUi();
+}
+
+function rxInput(e) {
+  const md = ui.modal;
+  const t = e.target;
+  if (t.id === 'rx-reply') { md.reply = t.value; saveUi(); return; }
+  if (t.id === 'rx-start') {
+    if (DATE_RE.test(t.value)) {
+      md.startDate = t.value;
+      md.items.forEach((_, i) => rxSetMsg(`rx-end-${i}`, rxEndText(md.items[i], md.startDate)));
+      saveUi();
+    }
+    return;
+  }
+  if (md.step !== 'review' || t.dataset.idx === undefined) return;
+  const i = parseInt(t.dataset.idx, 10);
+  const it = md.items[i];
+  if (!it) return;
+  switch (t.dataset.f) {
+    case 'on': it.on = t.checked; rxUpdateCount(); break;
+    case 'name': it.name = t.value.slice(0, 100); break;
+    case 'note': it.note = t.value.slice(0, 500); break;
+    case 'unit': it.unit = t.value; break;
+    case 'dose': it.dose = toInt(t.value, 1, 100000, 1); rxRefreshItem(i); break;
+    case 'days':
+      it.days = t.value === '' ? null : toInt(t.value, 1, 365, 1);
+      rxRefreshItem(i);
+      break;
+    case 'stock':
+      it.stock = t.value === '' ? null : toInt(t.value, 0, 10000000, 0);
+      it.stockEdited = true;
+      break;
+  }
+  saveUi();
+}
+
+function rxRegister() {
+  const md = ui.modal;
+  const on = md.items.map((it, i) => ({ it, i })).filter(x => x.it.on);
+  if (on.length === 0) return;
+  if (!DATE_RE.test(md.startDate)) { document.getElementById('rx-start').focus(); return; }
+  for (const { it, i } of on) {
+    if (!it.name.trim()) { document.getElementById(`rx-name-${i}`).focus(); return; }
+    if (it.slots.length && it.stock == null) { document.getElementById(`rx-stock-${i}`).focus(); return; }
+  }
+  // 하나라도 바꾸지 못하면(시작일이 없는 날짜 등) 일부만 저장되지 않게 전체를 멈춘다
+  const meds = on.map(({ it }) => normalizeMed(Rx.toMed({ ...it, name: it.name.trim() }, md.startDate)));
+  if (meds.some(m => !m)) { document.getElementById('rx-start').focus(); return; }
+  state.meds.push(...meds);
+  saveState();
+  closeModal();
+  render();
+}
+
+function restoreRxModal(raw) {
+  const fallback = () => { ui.modal = null; saveUi(); };
+  if (!window.Rx || !raw) { fallback(); return; }
+  const today = dateKey(new Date());
+  const items = Array.isArray(raw.items) ? Rx.normalizeItems(raw.items) : [];
+  const step = (raw.step === 'review' && items.length) ? 'review' : 'ask';
+  ui.modal = {
+    kind: 'rx',
+    step,
+    reply: typeof raw.reply === 'string' ? raw.reply.slice(0, 20000) : '',
+    startDate: (typeof raw.startDate === 'string' && DATE_RE.test(raw.startDate)) ? raw.startDate : today,
+    dispensedDate: (typeof raw.dispensedDate === 'string' && DATE_RE.test(raw.dispensedDate)) ? raw.dispensedDate : null,
+    items,
+  };
+  saveUi();
+  renderRx();
 }
 
 /* ── 삭제 (두 번 탭 확인) ───────────── */
@@ -944,6 +1228,16 @@ document.addEventListener('click', (e) => {
     case 'add':
       openMedForm(null);
       break;
+    case 'rx-open': openRxModal(); break;
+    case 'rx-copy': rxCopyPrompt(); break;
+    case 'rx-paste': rxPasteReply(); break;
+    case 'rx-parse': rxParseReply(); break;
+    case 'rx-register': rxRegister(); break;
+    case 'rx-back':
+      ui.modal.step = 'ask';
+      saveUi();
+      renderRx();
+      break;
     case 'export-data':
       exportData();
       break;
@@ -998,6 +1292,11 @@ document.addEventListener('click', (e) => {
       break;
     case 'slot-toggle':
       el.classList.toggle('on');
+      if (ui.modal && ui.modal.kind === 'rx') { rxSlotToggled(el); break; }
+      {
+        const hint = document.getElementById('slot-hint');
+        if (hint) hint.style.display = modalRoot.querySelector('.slot-opt.on:not(.period-opt)') ? 'none' : '';
+      }
       captureMedDraft();
       break;
     case 'period-mode': {
@@ -1046,8 +1345,12 @@ document.addEventListener('click', (e) => {
 });
 
 // 모달 안에서 타이핑할 때마다 임시 저장
-modalRoot.addEventListener('input', captureMedDraft);
-modalRoot.addEventListener('change', captureMedDraft);
+function onModalInput(e) {
+  if (ui.modal && ui.modal.kind === 'rx') rxInput(e);
+  else captureMedDraft();
+}
+modalRoot.addEventListener('input', onModalInput);
+modalRoot.addEventListener('change', onModalInput);
 
 document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -1128,6 +1431,8 @@ if (ui.modal) {
     } else {
       openMedForm(med, ui.modal.draft);
     }
+  } else if (ui.modal.kind === 'rx') {
+    restoreRxModal(ui.modal);
   } else if (ui.modal.kind === 'refill') {
     const med = state.meds.find(m => m.id === ui.modal.medId);
     if (med) openRefillModal(med);
