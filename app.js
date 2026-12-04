@@ -17,7 +17,7 @@ const SLOT_IDS = SLOTS.map(s => s.id);
 
 /* 앱 버전 / 배포일 — 새로 배포할 때마다 함께 갱신하세요.
    (sw.js의 CACHE_VERSION도 같이 올려야 기기에 새 버전이 반영됩니다.) */
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 const BUILD_DATE = '2026-12-04';
 
 /* ── 상태 ─────────────────────────── */
@@ -438,9 +438,12 @@ function renderMeds() {
       </div>`;
   }
 
-  view.innerHTML = html
-    + `<button class="btn-primary" data-action="add">＋ 약 추가</button>`
-    + `<button class="btn-primary rx-open-btn" data-action="rx-open">📷 복약안내문으로 추가</button>`
+  view.innerHTML =
+      `<div class="add-btns">
+         <button class="btn-primary" data-action="add">＋ 약 추가</button>
+         <button class="btn-primary rx-open-btn" data-action="rx-open">📷 약봉투로 추가하기</button>
+       </div>`
+    + html
     + syncCardHtml()
     + `<div class="card backup-card">
          <div class="backup-title">데이터 백업</div>
@@ -528,6 +531,8 @@ function renderHistory() {
 
 /* ── 모달: 약 추가/수정 ─────────────── */
 const modalRoot = document.getElementById('modal-root');
+// 약봉투 등록 창에서 고른 사진. 메모리에만 두고 저장하지 않는다(앱을 다시 불러오면 사라진다).
+let rxPhoto = null;
 
 function openMedForm(med, draft) {
   const isEdit = !!med;
@@ -628,6 +633,7 @@ function openRefillModal(med) {
 }
 
 function closeModal() {
+  rxPhoto = null;
   modalRoot.innerHTML = '';
   ui.modal = null;
   saveUi();
@@ -682,7 +688,7 @@ function saveMedForm(medId) {
   render();
 }
 
-/* ── 모달: 복약안내문으로 약 등록 (rx.js 사용) ─────────
+/* ── 모달: 약봉투로 약 등록 (rx.js 사용) ─────────
    ui.modal = { kind:'rx', step:'ask'|'review', reply, startDate, dispensedDate, items }
    입력 도중에는 창 전체를 다시 그리지 않는다(포커스 유지). 토글·재고·종료일은 해당 요소만 고친다. */
 const RX_UNSURE_FIELD = {
@@ -695,6 +701,7 @@ function rxWarnTag(item, field) {
 }
 
 function rxEndText(item, startDate) {
+  if (!item.slots || !item.slots.length) return '끝나는 날 없음';
   if (item.days == null) return '계속 복용';
   const end = window.Rx ? Rx.endDateFor(startDate, item.days) : null;
   return end ? `~${end.slice(5).replace('-', '/')}까지` : '계속 복용';
@@ -702,6 +709,7 @@ function rxEndText(item, startDate) {
 
 function openRxModal() {
   if (!window.Rx) { alert('등록 기능을 불러오지 못했어요. 앱을 다시 열어 주세요.'); return; }
+  rxPhoto = null;
   ui.modal = { kind: 'rx', step: 'ask', reply: '', startDate: dateKey(new Date()), dispensedDate: null, items: [] };
   saveUi();
   renderRx();
@@ -717,13 +725,23 @@ function rxAskHtml(md) {
   return `
     <div class="modal-overlay">
       <div class="modal-sheet">
-        <h2>복약안내문으로 약 추가</h2>
+        <h2>약봉투로 약 추가하기</h2>
         <div class="field">
-          <label>① 이 질문을 복사하세요</label>
-          <textarea id="rx-prompt" class="plain" rows="5" readonly>${esc(Rx.buildPrompt())}</textarea>
+          <label>① 약봉투 사진을 찍거나 고르세요</label>
+          <button type="button" class="btn-sm rx-wide" data-action="rx-photo-pick">📷 사진 찍기 · 고르기</button>
+          <div class="rx-photo-name" id="rx-photo-name">${esc(rxPhotoText())}</div>
+          <p class="rx-guide">이름과 주민등록번호 부분은 가리고 찍어도 됩니다. 사진은 앱에 저장되지 않습니다.</p>
+        </div>
+        <div class="field">
+          <label>② AI 앱으로 보내세요</label>
+          ${rxCanShare()
+            ? `<button type="button" class="rx-share-btn" data-action="rx-share">사진과 함께 AI 앱으로 보내기</button>
+               <p class="rx-guide">공유 창에서 AI 앱(Claude, ChatGPT, Gemini 등)을 고르세요. 질문도 함께 복사됩니다. AI 앱이 안 보이면 앱 줄 끝의 "더 보기"에서 추가할 수 있습니다.</p>`
+            : `<p class="rx-guide">이 기기에서는 사진을 바로 보낼 수 없습니다. 아래 질문을 복사한 뒤 AI 앱에서 사진을 첨부해 함께 보내세요.</p>`}
+          <label>보내기가 안 되면: 질문을 복사해 AI 앱에서 사진과 함께 직접 보내세요</label>
+          <textarea id="rx-prompt" class="plain" rows="3" readonly>${esc(Rx.buildPrompt())}</textarea>
           <button type="button" class="btn-sm rx-wide" data-action="rx-copy">질문 복사</button>
         </div>
-        <p class="rx-guide">② AI 앱(Claude, ChatGPT, Gemini 등)에서 새 대화를 열고, 안내문 사진을 첨부한 뒤 질문을 붙여 넣어 보내세요. 이름과 주민등록번호 부분은 가리고 찍어도 됩니다.</p>
         <div class="field">
           <label>③ AI의 답을 붙여 넣으세요</label>
           <textarea id="rx-reply" class="plain" rows="6" maxlength="20000" placeholder="여기에 답을 붙여 넣기">${esc(md.reply)}</textarea>
@@ -745,7 +763,7 @@ function rxCardHtml(it, i, md) {
   return `
     <div class="card rx-card" id="rx-card-${i}">
       <label class="rx-on"><input type="checkbox" data-idx="${i}" data-f="on"${it.on ? ' checked' : ''}> 등록</label>
-      <div class="rx-usage">안내문: ${esc(it.usageText) || '(적힌 용법 없음)'}</div>
+      <div class="rx-usage">약봉투: ${esc(it.usageText) || '(적힌 용법 없음)'}</div>
       ${dup ? '<div class="rx-warn">같은 이름의 약이 이미 있어요.</div>' : ''}
       <div class="field">
         <label>약 이름${rxWarnTag(it, 'name')}</label>
@@ -795,14 +813,14 @@ function rxReviewHtml(md) {
   return `
     <div class="modal-overlay">
       <div class="modal-sheet">
-        <h2>안내문과 비교해 확인</h2>
+        <h2>약봉투와 비교해 확인</h2>
         <div class="field">
           <label>복용 시작일${md.dispensedDate ? ` <span class="rx-end">(조제일 ${esc(md.dispensedDate)})</span>` : ''}</label>
           <input type="date" id="rx-start" value="${esc(md.startDate)}">
         </div>
         ${md.items.map((it, i) => rxCardHtml(it, i, md)).join('')}
         <div class="rx-btns">
-          <button class="btn-save" id="rx-submit" data-action="rx-register">안내문과 대조했어요 · ${n}개 등록</button>
+          <button class="btn-save" id="rx-submit" data-action="rx-register">약봉투와 대조했어요 · ${n}개 등록</button>
           <button class="btn-cancel" data-action="rx-back">다시 붙여 넣기</button>
           <button class="btn-cancel" data-action="modal-close">취소</button>
         </div>
@@ -813,6 +831,39 @@ function rxReviewHtml(md) {
 function rxSetMsg(id, text) {
   const el = document.getElementById(id);
   if (el) el.textContent = text;
+}
+
+function rxPhotoText() {
+  return rxPhoto ? `선택한 사진: ${rxPhoto.name || '사진 1장'}` : '아직 고른 사진이 없어요.';
+}
+
+/* 이 기기가 파일 공유(공유 창)를 지원하는지. 실제 가능 여부는 보낼 때 사진으로 다시 확인한다 */
+function rxCanShare() {
+  return typeof navigator.share === 'function' && typeof navigator.canShare === 'function';
+}
+
+function rxPhotoPicked(file) {
+  if (!file || !ui.modal || ui.modal.kind !== 'rx') return;
+  if (!/^image\//.test(file.type || '')) { rxSetMsg('rx-msg', '사진 파일을 골라 주세요.'); return; }
+  rxPhoto = file;
+  rxSetMsg('rx-photo-name', rxPhotoText());
+  rxSetMsg('rx-msg', '');
+}
+
+/* 사진과 질문을 공유 창으로 넘긴다. 일부 앱은 함께 보낸 글을 버리므로 질문도 복사해 둔다 */
+function rxSharePhoto() {
+  if (!rxPhoto) { rxSetMsg('rx-msg', '먼저 약봉투 사진을 찍거나 골라 주세요.'); return; }
+  const text = Rx.buildPrompt();
+  const fail = () => rxSetMsg('rx-msg', '보내지 못했어요. 질문을 복사한 뒤 AI 앱에서 사진을 첨부해 직접 보내 주세요.');
+  let can = false;
+  try { can = rxCanShare() && navigator.canShare({ files: [rxPhoto] }); } catch (e) { can = false; }
+  if (!can) { fail(); return; }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).catch(() => {});
+  }
+  navigator.share({ files: [rxPhoto], text })
+    .then(() => rxSetMsg('rx-msg', '보냈어요. AI의 답을 복사해 돌아온 뒤 아래에 붙여 넣으세요.'))
+    .catch(e => { if (!e || e.name !== 'AbortError') fail(); });
 }
 
 function rxCopyPrompt() {
@@ -850,7 +901,7 @@ function rxParseReply() {
     return;
   }
   md.dispensedDate = res.dispensedDate || null;
-  md.startDate = md.dispensedDate || dateKey(new Date());
+  md.startDate = dateKey(new Date());   // 기본값은 등록하는 날. 조제일은 옆에 참고로만 보여 준다
   md.items = res.items;
   md.step = 'review';
   saveUi();
@@ -870,7 +921,7 @@ function rxRefreshItem(i) {
 
 function rxUpdateCount() {
   const btn = document.getElementById('rx-submit');
-  if (btn) btn.textContent = `안내문과 대조했어요 · ${ui.modal.items.filter(it => it.on).length}개 등록`;
+  if (btn) btn.textContent = `약봉투와 대조했어요 · ${ui.modal.items.filter(it => it.on).length}개 등록`;
 }
 
 function rxSlotToggled(el) {
@@ -1032,6 +1083,16 @@ function importData(file) {
 }
 
 // 숨김 파일 입력: 가져오기 버튼이 누르면 파일 선택창을 띄움
+// 약봉투 사진 입력. 옛 index.html이 캐시에 남아 요소가 없을 수 있으니 없어도 앱이 멈추지 않게 한다
+const rxPhotoInput = document.getElementById('rx-photo-input');
+if (rxPhotoInput) {
+  rxPhotoInput.addEventListener('change', () => {
+    const f = rxPhotoInput.files && rxPhotoInput.files[0];
+    rxPhotoInput.value = ''; // 같은 사진을 다시 고를 수 있게
+    rxPhotoPicked(f);
+  });
+}
+
 const importInput = document.getElementById('import-file');
 importInput.addEventListener('change', () => {
   if (importInput.files && importInput.files[0]) {
@@ -1229,6 +1290,11 @@ document.addEventListener('click', (e) => {
       openMedForm(null);
       break;
     case 'rx-open': openRxModal(); break;
+    case 'rx-photo-pick':
+      if (rxPhotoInput) rxPhotoInput.click();
+      else rxSetMsg('rx-msg', '사진을 고를 수 없어요. 앱을 다시 열어 주세요.');
+      break;
+    case 'rx-share': rxSharePhoto(); break;
     case 'rx-copy': rxCopyPrompt(); break;
     case 'rx-paste': rxPasteReply(); break;
     case 'rx-parse': rxParseReply(); break;

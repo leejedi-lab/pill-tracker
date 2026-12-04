@@ -35,7 +35,7 @@
 - 상태가 바뀌면 `render()`가 현재 탭 전체를 문자열 HTML로 다시 그립니다. 가상 DOM·부분 갱신 없음. 새 UI를 붙일 때도 이 방식을 따르세요.
 - 사용자 입력은 `document`에 건 **단일 클릭 위임**(`app.js`의 `document.addEventListener('click'`)에서 `data-action` 속성으로 분기합니다. 개별 요소에 `addEventListener`를 달지 마세요 — 다시 그리는 순간 사라집니다.
 - 사용자 입력값을 HTML에 넣을 때는 반드시 `esc()`를 거칩니다.
-- 템플릿은 숫자·id·날짜·slots를 이스케이프 없이 넣습니다. 이게 안전한 근거는 **외부에서 들어오는 모든 데이터가 `normalizeState()`/`normalizeMed()`를 거친다**는 점입니다(`loadState`·`importData`·`applyRemote`·모달 초안 복원·복약안내문 등록). 새 입력 경로를 만들면 반드시 여기를 거치게 하세요.
+- 템플릿은 숫자·id·날짜·slots를 이스케이프 없이 넣습니다. 이게 안전한 근거는 **외부에서 들어오는 모든 데이터가 `normalizeState()`/`normalizeMed()`를 거친다**는 점입니다(`loadState`·`importData`·`applyRemote`·모달 초안 복원·약봉투 등록). 새 입력 경로를 만들면 반드시 여기를 거치게 하세요.
 - 정규화용 상수(`DATE_RE`·`ID_RE`·`SLOT_IDS`)는 파일 맨 위 상수 섹션에 둡니다. `loadState()`가 선언 직후 실행되므로 아래쪽에 `const`로 두면 TDZ 오류가 나고, try/catch에 묻혀 **데이터가 빈 상태로 초기화**됩니다.
 
 ### 콘텐츠 보안 정책(CSP)
@@ -59,8 +59,8 @@
 
 코드를 고치고 push하기 전에 **세 값을 함께 올립니다.** 하나라도 빠지면 이미 설치한 아이폰에 새 버전이 반영되지 않습니다.
 
-1. `sw.js` — `CACHE_VERSION` (현재 `pill-tracker-v9`)
-2. `app.js` — `APP_VERSION` (현재 `1.3.0`)
+1. `sw.js` — `CACHE_VERSION` (현재 `pill-tracker-v10`)
+2. `app.js` — `APP_VERSION` (현재 `1.3.1`)
 3. `app.js` — `BUILD_DATE` (현재 `2026-12-04`)
 
 버전은 앱 모든 화면 하단에 표시되므로, 기기에서 반영 여부를 눈으로 확인할 수 있습니다.
@@ -77,5 +77,5 @@
 결정의 배경과 결과는 [docs/decisions/](docs/README.md)에 있습니다. 코드를 고칠 때 바로 걸리는 것만 여기에 둡니다.
 
 - **푸시 알림을 구현하지 않습니다** ([결정 0003](docs/decisions/0003-shortcuts-instead-of-push.md)). 단축어에서 "URL 열기"는 Safari 탭으로 열려 localStorage가 분리되므로 쓰면 안 됩니다.
-- **AI 연동은 "AI 앱으로 넘기기"만 씁니다** ([결정 0005](docs/decisions/0005-ai-handoff-without-api-key.md)). 앱이 AI를 직접 호출하지 않습니다. AI의 답은 `rx.js`에서 검증하고, 확인 화면을 거친 뒤 `normalizeMed()`로 저장합니다. 자동 저장으로 바꾸지 마세요.
+- **AI 연동은 "AI 앱으로 넘기기"만 씁니다** ([결정 0005](docs/decisions/0005-ai-handoff-without-api-key.md)). 앱이 AI를 직접 호출하지 않습니다. 사진은 공유 창으로 넘기기만 하고 저장하지 않습니다([결정 0006](docs/decisions/0006-rx-photo-share.md)). AI의 답은 `rx.js`에서 검증하고, 확인 화면을 거친 뒤 `normalizeMed()`로 저장합니다. 자동 저장으로 바꾸지 마세요.
 - **Firebase 연결은 아직 실사용 검증 전입니다** ([결정 0004](docs/decisions/0004-optional-firebase-sync.md)). 이 영역을 수정하면 실기기 검증이 안 된다는 점을 전제하세요.

@@ -1,4 +1,4 @@
-/* rx.js — 복약안내문 읽기: 질문문 만들기, AI 답 읽기와 검증, 앱의 약으로 바꾸기.
+/* rx.js — 약봉투 읽기: 질문문 만들기, AI 답 읽기와 검증, 앱의 약으로 바꾸기.
  * 화면·네트워크를 건드리지 않는 순수 함수만 둔다. 브라우저는 window.Rx, Node는 module.exports.
  * 명세: docs/specs/0002-rx-sheet-import.md */
 (function (root) {
@@ -139,7 +139,7 @@
           amount: 1, unit: '정', timesPerDay: 3, slots: [], days: 5,
           schedule: 'daily',
           usageText: '1회 1정 1일 3회 5일분 식후 30분',
-          caution: '식후 30분에 복용하세요.',
+          caution: '소염진통제. 위장장애가 나타날 수 있어요. 실온보관',
           unsure: []
         },
         {
@@ -163,28 +163,31 @@
     return [
       '[이 메시지는 앞의 대화와 관계없는 새 요청입니다.]',
       '',
-      '첨부한 사진은 약국에서 받은 복약안내문(또는 약 봉투)입니다.',
+      '첨부한 사진은 약국에서 받은 약봉투(또는 복약안내문)입니다.',
       '사진에 적힌 내용만 읽어 아래 형식의 JSON으로 옮겨 주세요.',
       '',
       '규칙',
       '- 사진에 적힌 것만 옮깁니다. 적혀 있지 않으면 추측하지 말고 null이나 빈 값으로 둡니다.',
-      '- 환자 이름, 주민등록번호, 병원·약국 이름, 전화번호는 답에 넣지 않습니다.',
-      '- caution에는 안내문에 인쇄된 주의사항과 복용법만 옮깁니다. 알고 있는 일반 지식은 넣지 않습니다.',
+      '- 환자 이름·나이, 주민등록번호, 병원·약국·약사 이름, 사업자등록번호, 전화번호, 금액은 답에 넣지 않습니다.',
+      '- 약은 "약품명 / 투약량 / 횟수 / 일수" 표의 한 줄이 하나입니다. 같은 약이 영수증 쪽에 한 번 더 적혀 있어도 한 번만 넣습니다.',
+      '- 투약량·횟수·일수는 그 약의 줄에 적힌 값을 씁니다. 위쪽의 "1일 ○회 ○일분"과 다르면 줄의 값이 우선입니다.',
+      '- 위쪽에 손글씨나 동그라미로 표시한 복용 시간(아침·점심·저녁·취침 전)과 식전·식후가 있으면, 하루 횟수가 그 표시와 맞는 약의 slots와 usageText에 넣습니다.',
+      '- caution에는 약봉투에 인쇄된 내용만 옮깁니다. 알고 있는 일반 지식은 넣지 않습니다.',
       '- 글자가 흐리거나 가려져 확실하지 않은 항목은 unsure에 그 필드 이름을 넣습니다.',
       '- JSON 코드 블록 하나로만 답합니다. 코드 블록 밖에는 아무것도 쓰지 않습니다.',
       '',
       '[필드 설명]',
       '- dispensedDate: 조제일. "YYYY-MM-DD" 형식. 적혀 있지 않으면 null',
       '- meds: 약마다 하나씩 넣는 배열',
-      '- meds[].name: 약 이름. 안내문 표기 그대로',
+      '- meds[].name: 약 이름. 약봉투 표기 그대로. 앞의 "*", "비)" 같은 표시는 뺍니다. 이름이 ".."으로 잘려 있으면 보이는 데까지만 적고 나머지를 채우지 않습니다',
       '- meds[].amount: 1회 투약량(숫자). 예: 0.5',
-      '- meds[].unit: 투약량의 단위. 정, 캡슐, 포, ml 등 안내문 표기 그대로',
+      '- meds[].unit: 투약량의 단위. 정, 캡슐, 포, ml 등. 단위가 따로 적혀 있지 않으면 약 이름과 모양 설명(정제, 캡슐, 시럽, 주사 등)으로 정합니다',
       '- meds[].timesPerDay: 하루 횟수(숫자). 매일 먹는 약이 아니면 null',
-      '- meds[].slots: 안내문에 복용 시간이 적혀 있을 때만 "morning"(아침), "noon"(점심), "evening"(저녁), "night"(자기 전) 중에서 넣는 배열. 적혀 있지 않으면 빈 배열',
+      '- meds[].slots: 약봉투에 복용 시간이 적혀 있을 때만 "morning"(아침), "noon"(점심), "evening"(저녁), "night"(자기 전) 중에서 넣는 배열. 적혀 있지 않으면 빈 배열',
       '- meds[].days: 총 투약일수(숫자). 적혀 있지 않으면 null',
-      '- meds[].schedule: 매일 먹으면 "daily", 필요할 때만 먹으면 "prn", 격일·주 1회 등이면 "other"',
+      '- meds[].schedule: 매일 먹으면 "daily", 필요할 때만 먹으면 "prn", 격일·주 1회 등이면 "other". 주사·바르는 약·넣는 약처럼 먹는 약이 아니어도 "other"',
       '- meds[].usageText: 용법 원문. 예: "1회 1정 1일 3회 5일분 식후 30분"',
-      '- meds[].caution: 그 약에 대해 안내문에 인쇄된 주의사항. 없으면 빈 글',
+      '- meds[].caution: 그 약의 줄에 인쇄된 약효 분류(예: 소염진통제), 주의사항, 보관 방법(예: 냉장보관)을 이 순서로 옮긴 글. 없으면 빈 글',
       '- meds[].unsure: 확실하지 않은 필드 이름의 배열. name, amount, unit, timesPerDay, slots, days, caution 중에서',
       '',
       '[예시] 형식만 보여 주는 예시입니다. 값은 사진에서 읽으세요.',
@@ -254,6 +257,7 @@
 
     var unsure = unsureList(own(m, 'unsure'));
     function flag(f) { if (unsure.indexOf(f) < 0) unsure.push(f); }
+    if (/(\.{2,}|…)$/.test(name)) flag('name');   // 약봉투에서 이름이 ".."으로 잘림: 확인 필요 표시
 
     var amountRaw = num(own(m, 'amount'));
     var amount = amountRaw !== null && amountRaw > 0 && amountRaw <= AMOUNT_MAX ? amountRaw : null;
@@ -438,7 +442,8 @@
       slots: it.slots.slice(),
       stock: it.stock === null ? 0 : it.stock,
       lowDays: 3,
-      endDate: endDateFor(start, it.days),
+      // 복용 시간이 없는 약(주사·필요시)은 매일 세지 않으므로 끝나는 날을 두지 않는다
+      endDate: it.slots.length ? endDateFor(start, it.days) : null,
       note: it.note,
       active: true,
       created: start

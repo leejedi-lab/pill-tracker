@@ -496,6 +496,11 @@ main {
 /* ── 복약안내문 등록 / 주의점 ── */
 .field textarea.plain { font-family: inherit; font-size: 0.9rem; line-height: 1.5; }
 .rx-open-btn { margin-top: 10px; }
+.add-btns { margin-bottom: 16px; }
+.rx-share-btn { display: block; width: 100%; margin-top: 8px; padding: 14px; border-radius: 14px; background: var(--primary); color: #fff; font-size: 1rem; font-weight: 700; }
+.rx-share-btn:active { opacity: 0.8; }
+.rx-photo-name { font-size: 0.85rem; color: var(--text-sub); margin-top: 8px; word-break: break-all; }
+.field .rx-guide { margin: 8px 0 12px; }
 .rx-wide { width: 100%; margin-top: 8px; padding: 12px; text-align: center; }
 .rx-guide { font-size: 0.85rem; color: var(--text-sub); line-height: 1.6; margin-bottom: 16px; }
 .rx-msg { font-size: 0.85rem; color: var(--primary-dark); margin-bottom: 8px; }
