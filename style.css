@@ -512,7 +512,11 @@ main {
 .rx-warn-tag { color: var(--danger); font-weight: 800; font-size: 0.78rem; }
 .rx-end { font-weight: 600; color: var(--primary-dark); }
 .rx-btns { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; }
-.rx-btns .btn-save, .rx-btns .btn-cancel { padding: 15px; border-radius: 14px; font-weight: 700; }
+.rx-btns-row { display: flex; gap: 10px; }
+.rx-btns .btn-save, .rx-btns .btn-cancel { padding: 16px; border-radius: 14px; font-size: 1rem; font-weight: 700; }
+.rx-btns .btn-save { width: 100%; background: var(--primary); color: #fff; }
+.rx-btns .btn-cancel { flex: 1; background: var(--bg); border: 1px solid var(--line); }
+.rx-btns .btn-save:active, .rx-btns .btn-cancel:active { opacity: 0.8; }
 .slot-hint { font-size: 0.82rem; color: var(--danger); margin-top: 8px; }
 .med-note, .dose-note { font-size: 0.82rem; color: var(--text-sub); white-space: pre-wrap; line-height: 1.5; }
 .med-note { margin: 8px 0; }

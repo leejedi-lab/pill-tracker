@@ -17,7 +17,7 @@ const SLOT_IDS = SLOTS.map(s => s.id);
 
 /* 앱 버전 / 배포일 — 새로 배포할 때마다 함께 갱신하세요.
    (sw.js의 CACHE_VERSION도 같이 올려야 기기에 새 버전이 반영됩니다.) */
-const APP_VERSION = '1.3.1';
+const APP_VERSION = '1.3.2';
 const BUILD_DATE = '2026-12-04';
 
 /* ── 상태 ─────────────────────────── */
@@ -821,8 +821,10 @@ function rxReviewHtml(md) {
         ${md.items.map((it, i) => rxCardHtml(it, i, md)).join('')}
         <div class="rx-btns">
           <button class="btn-save" id="rx-submit" data-action="rx-register">약봉투와 대조했어요 · ${n}개 등록</button>
-          <button class="btn-cancel" data-action="rx-back">다시 붙여 넣기</button>
-          <button class="btn-cancel" data-action="modal-close">취소</button>
+          <div class="rx-btns-row">
+            <button class="btn-cancel" data-action="modal-close">취소</button>
+            <button class="btn-cancel" data-action="rx-back">다시 붙여 넣기</button>
+          </div>
         </div>
       </div>
     </div>`;
