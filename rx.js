@@ -170,6 +170,7 @@
       '- 사진에 적힌 것만 옮깁니다. 적혀 있지 않으면 추측하지 말고 null이나 빈 값으로 둡니다.',
       '- 환자 이름·나이, 주민등록번호, 병원·약국·약사 이름, 사업자등록번호, 전화번호, 금액은 답에 넣지 않습니다.',
       '- 약은 "약품명 / 투약량 / 횟수 / 일수" 표의 한 줄이 하나입니다. 같은 약이 영수증 쪽에 한 번 더 적혀 있어도 한 번만 넣습니다.',
+      '- 표에 약이 적힌 줄인데 약 이름을 읽을 수 없으면 그 줄을 빼지 말고 name을 빈 글("")로 두고 넣습니다.',
       '- 투약량·횟수·일수는 그 약의 줄에 적힌 값을 씁니다. 위쪽의 "1일 ○회 ○일분"과 다르면 줄의 값이 우선입니다.',
       '- 위쪽에 손글씨나 동그라미로 표시한 복용 시간(아침·점심·저녁·취침 전)과 식전·식후가 있으면, 하루 횟수가 그 표시와 맞는 약의 slots와 usageText에 넣습니다.',
       '- caution에는 약봉투에 인쇄된 내용만 옮깁니다. 알고 있는 일반 지식은 넣지 않습니다.',
@@ -293,12 +294,19 @@
       if (timesPerDay !== null && timesPerDay !== slots.length) flag('slots');
     } else if (timesPerDay !== null) {
       slots = SLOTS_BY_TIMES[timesPerDay].slice();
+      // 하루 1·2회는 어느 시간인지 약봉투에 없으면 앱이 고른 것이다(아침, 아침·저녁): 확인 필요 표시.
+      // 3·4회는 고를 여지가 거의 없어 표시하지 않는다(모든 약에 표시가 붙으면 표시를 안 보게 된다)
+      if (timesPerDay <= 2) flag('slots');
     } else {
       slots = [];
       irregular = true;
     }
 
     var note = prefix && caution ? prefix + '\n' + caution : prefix || caution;
+    // 매일 먹는 약인데 투약일수를 못 읽음: 끝나는 날 없이 들어가므로 확인 필요 표시.
+    // 복용 시간이 없는 약(주사·필요시)은 끝나는 날을 두지 않으므로 표시하지 않는다
+    if (days === null && slots.length) flag('days');
+
     var item = {
       on: true,
       name: name,
@@ -355,18 +363,24 @@
         return { ok: false, message: '답에 약 목록(meds)이 없어요. 사진이 잘 보이는지 확인하고 다시 물어봐 주세요.' };
       }
       var items = [];
+      var skipped = 0;             // 이름이 비어 뺀 약의 수
       var len = Math.min(meds.length, MAX_SCAN);
-      for (var j = 0; j < len && items.length < MAX_ITEMS; j++) {
+      var j = 0;
+      for (; j < len && items.length < MAX_ITEMS; j++) {
         var it = readMed(meds[j]);
         if (it) items.push(it);
+        else skipped++;
       }
+      var over = meds.length - j;  // 개수 제한에 걸려 보지 못한 나머지
       if (!items.length) {
         return { ok: false, message: '약 이름을 하나도 읽지 못했어요. 사진이 잘 보이는지 확인하고 다시 물어봐 주세요.' };
       }
       return {
         ok: true,
         dispensedDate: readDispensed(own(data, 'dispensedDate'), todayKey),
-        items: items
+        items: items,
+        skipped: skipped,
+        over: over
       };
     } catch (e) {
       return { ok: false, message: '답을 읽는 중에 문제가 생겼어요. 답 전체를 다시 붙여 넣어 주세요.' };

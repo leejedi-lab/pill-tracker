@@ -517,6 +517,7 @@ button.tl-row:active { opacity: 0.6; }
 .rx-usage { font-size: 13px; line-height: 1.55; color: var(--muted); padding-left: 12px; border-left: 1.5px solid var(--line-strong); white-space: pre-wrap; }
 .rx-warn { font-size: 13px; color: var(--warn); font-weight: 700; margin-top: 6px; }
 .rx-item > .rx-warn { margin-top: 0; }
+.rx-warn-top { margin: 0 0 12px; line-height: 1.5; word-break: keep-all; }
 .rx-warn-tag { color: var(--warn); font-weight: 700; font-size: 12px; }
 .rx-end { font-weight: 400; }
 .rx-btns { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding-top: 18px; border-top: 1.5px solid var(--ink); }

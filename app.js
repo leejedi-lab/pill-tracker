@@ -17,7 +17,7 @@ const SLOT_IDS = SLOTS.map(s => s.id);
 
 /* 앱 버전 / 배포일 — 새로 배포할 때마다 함께 갱신하세요.
    (sw.js의 CACHE_VERSION도 같이 올려야 기기에 새 버전이 반영됩니다.) */
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.4.1';
 const BUILD_DATE = '2026-12-05';
 
 /* ── 상태 ─────────────────────────── */
@@ -731,7 +731,8 @@ function saveMedForm(medId) {
 }
 
 /* ── 모달: 약봉투로 약 등록 (rx.js 사용) ─────────
-   ui.modal = { kind:'rx', step:'ask'|'review', reply, startDate, dispensedDate, items }
+   ui.modal = { kind:'rx', step:'ask'|'review', reply, startDate, dispensedDate, items, skipped, over }
+   skipped: 이름을 못 읽어 뺀 약의 수, over: 20개를 넘어 가져오지 못한 약의 수
    입력 도중에는 창 전체를 다시 그리지 않는다(포커스 유지). 토글·재고·종료일은 해당 요소만 고친다. */
 const RX_UNSURE_FIELD = {
   name: 'name', amount: 'dose', unit: 'unit', timesPerDay: 'slots', slots: 'slots', days: 'days', caution: 'note',
@@ -752,7 +753,7 @@ function rxEndText(item, startDate) {
 function openRxModal() {
   if (!window.Rx) { alert('등록 기능을 불러오지 못했어요. 앱을 다시 열어 주세요.'); return; }
   rxPhoto = null;
-  ui.modal = { kind: 'rx', step: 'ask', reply: '', startDate: dateKey(new Date()), dispensedDate: null, items: [] };
+  ui.modal = { kind: 'rx', step: 'ask', reply: '', startDate: dateKey(new Date()), dispensedDate: null, items: [], skipped: 0, over: 0 };
   saveUi();
   renderRx();
 }
@@ -868,6 +869,8 @@ function rxReviewHtml(md) {
     <div class="modal-overlay">
       <div class="modal-sheet">
         <h2>약봉투와 비교해 확인</h2>
+        ${md.skipped ? `<div class="rx-warn rx-warn-top">AI가 이름을 읽지 못한 약 <span class="num">${md.skipped}</span>개는 뺐어요. 약봉투의 약 개수와 아래 <span class="num">${md.items.length}</span>개를 비교하고, 빠진 약은 사진을 다시 찍어 물어보거나 직접 추가해 주세요.</div>` : ''}
+        ${md.over ? `<div class="rx-warn rx-warn-top">약이 <span class="num">${md.items.length}</span>개를 넘어, 뒤의 <span class="num">${md.over}</span>개는 가져오지 못했어요.</div>` : ''}
         <div class="field rx-start">
           <label for="rx-start">복용 시작일${md.dispensedDate ? ` <span class="rx-end">(조제일 <span class="num">${esc(md.dispensedDate)}</span>)</span>` : ''}</label>
           <input type="date" class="num" id="rx-start" value="${esc(md.startDate)}">
@@ -959,6 +962,8 @@ function rxParseReply() {
   md.dispensedDate = res.dispensedDate || null;
   md.startDate = dateKey(new Date());   // 기본값은 등록하는 날. 조제일은 옆에 참고로만 보여 준다
   md.items = res.items;
+  md.skipped = rxCount(res.skipped);
+  md.over = rxCount(res.over);
   md.step = 'review';
   saveUi();
   renderRx();
@@ -1042,6 +1047,11 @@ function rxRegister() {
   render();
 }
 
+// 뺀 약의 수: 템플릿에 그대로 넣으므로 0 이상의 정수만 통과시킨다
+function rxCount(v) {
+  return Number.isInteger(v) && v > 0 && v <= 1000000 ? v : 0;
+}
+
 function restoreRxModal(raw) {
   const fallback = () => { ui.modal = null; saveUi(); };
   if (!window.Rx || !raw) { fallback(); return; }
@@ -1055,6 +1065,8 @@ function restoreRxModal(raw) {
     startDate: (typeof raw.startDate === 'string' && DATE_RE.test(raw.startDate)) ? raw.startDate : today,
     dispensedDate: (typeof raw.dispensedDate === 'string' && DATE_RE.test(raw.dispensedDate)) ? raw.dispensedDate : null,
     items,
+    skipped: step === 'review' ? rxCount(raw.skipped) : 0,
+    over: step === 'review' ? rxCount(raw.over) : 0,
   };
   saveUi();
   renderRx();
