@@ -59,9 +59,9 @@
 
 코드를 고치고 push하기 전에 **세 값을 함께 올립니다.** 하나라도 빠지면 이미 설치한 아이폰에 새 버전이 반영되지 않습니다.
 
-1. `sw.js` — `CACHE_VERSION` (현재 `pill-tracker-v11`)
-2. `app.js` — `APP_VERSION` (현재 `1.3.2`)
-3. `app.js` — `BUILD_DATE` (현재 `2026-12-04`)
+1. `sw.js` — `CACHE_VERSION` (현재 `pill-tracker-v12`)
+2. `app.js` — `APP_VERSION` (현재 `1.4.0`)
+3. `app.js` — `BUILD_DATE` (현재 `2026-12-05`)
 
 버전은 앱 모든 화면 하단에 표시되므로, 기기에서 반영 여부를 눈으로 확인할 수 있습니다.
 
@@ -71,6 +71,14 @@
 
 - 브랜치는 `main` 하나. push 즉시 배포됩니다.
 - 커밋 author는 저장소 로컬 설정으로 `leejedi-lab <leejedi-lab@users.noreply.github.com>` 고정 — 공개 저장소에 실제 이메일이 노출되지 않도록 한 조치입니다. 전역 git 설정으로 덮어쓰지 마세요.
+
+## 디자인 규칙
+
+기준 시안과 배경은 [결정 0007](docs/decisions/0007-design-timeline-amber.md)에 있습니다.
+
+- 색은 `style.css` 맨 위 `:root`의 변수만 씁니다. 어두운 화면은 같은 변수를 `prefers-color-scheme: dark`에서 바꿉니다. 새 색을 직접 적지 마세요.
+- 이모지를 쓰지 않습니다. 아이콘은 `app.js`의 인라인 선 SVG 상수(`CHECK_SVG` 등)를 씁니다.
+- 숫자에는 `.num` 클래스를 붙입니다(숫자 글꼴을 나중에 넣을 자리).
 
 ## 알아둘 결정 사항
 

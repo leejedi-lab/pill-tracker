@@ -2,10 +2,10 @@
 
 /* ── 상수 ─────────────────────────── */
 const SLOTS = [
-  { id: 'morning', label: '아침', icon: '🌅' },
-  { id: 'noon',    label: '점심', icon: '☀️' },
-  { id: 'evening', label: '저녁', icon: '🌆' },
-  { id: 'night',   label: '취침 전', icon: '🌙' },
+  { id: 'morning', label: '아침' },
+  { id: 'noon',    label: '점심' },
+  { id: 'evening', label: '저녁' },
+  { id: 'night',   label: '취침 전' },
 ];
 const UNITS = ['정', '캡슐', '포', 'ml', '회분'];
 const STORE_KEY = 'pill-tracker-v1';
@@ -17,8 +17,8 @@ const SLOT_IDS = SLOTS.map(s => s.id);
 
 /* 앱 버전 / 배포일 — 새로 배포할 때마다 함께 갱신하세요.
    (sw.js의 CACHE_VERSION도 같이 올려야 기기에 새 버전이 반영됩니다.) */
-const APP_VERSION = '1.3.2';
-const BUILD_DATE = '2026-12-04';
+const APP_VERSION = '1.4.0';
+const BUILD_DATE = '2026-12-05';
 
 /* ── 상태 ─────────────────────────── */
 // state.meds: [{ id, name, dose, unit, slots:[], stock, lowDays, endDate, note, active, created }]
@@ -217,11 +217,6 @@ function isExpectedOn(med, dk) {
   if (dk >= dateKey(new Date()) && med.active === false) return false;
   return true;
 }
-function fmtDateKo(dk) {
-  const [y, m, d] = dk.split('-').map(Number);
-  const wd = WEEKDAYS[new Date(y, m - 1, d).getDay()];
-  return `${m}월 ${d}일 (${wd})`;
-}
 
 /* ── 복용 체크 토글 ──────────────────
    dk 생략 시 오늘. 기록 탭에서 지난 날짜를 dk로 넘기면 소급 기록.
@@ -277,19 +272,55 @@ function render() {
   else renderHistory();
   // 화면 하단에 버전·배포일 표시
   view.insertAdjacentHTML('beforeend',
-    `<div class="app-version">복약 체크 v${APP_VERSION} · ${BUILD_DATE} 배포</div>`);
+    `<div class="app-version">v${APP_VERSION} · ${BUILD_DATE}</div>`);
+}
+
+/* ── 렌더링: 시간선 (오늘·기록 공용) ─────
+   시간대마다 마디 하나. kind: done(모두 복용) | next(다음 차례) | later(아직) | miss(못 먹은 날) */
+const CHECK_SVG = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5l3 3 6-7"/></svg>';
+const CHEV_L = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg>';
+const CHEV_R = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg>';
+const PLUS_SVG = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M8 2.5v11M2.5 8h11"/></svg>';
+const CAMERA_SVG = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5a1.5 1.5 0 0 1 1.5-1.5h1.6l1.2-1.8h4.4l1.2 1.8H14a1.5 1.5 0 0 1 1.5 1.5v6.5a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5z"/><circle cx="9" cy="9.6" r="2.6"/></svg>';
+
+function tlSection(o) {
+  return `
+    <section class="tl-sec ${o.kind}${o.first ? ' first' : ''}${o.last ? ' last' : ''}">
+      <div class="tl-rail">
+        <span class="tl-up${o.upDone ? ' d' : ''}"></span>
+        <span class="tl-dot"></span>
+        <span class="tl-down${o.downDone ? ' d' : ''}"></span>
+      </div>
+      <div class="tl-main">
+        <div class="tl-head"><span class="tl-label">${o.label}</span>${o.right ? `<span class="tl-right">${o.right}</span>` : ''}</div>
+        ${o.rows}
+      </div>
+    </section>`;
+}
+
+function doseRowHtml(m, slotId, done) {
+  const low = isLow(m);
+  return `
+    <button class="tl-row${done ? ' done' : ''}" data-action="toggle" data-med="${m.id}" data-slot="${slotId}">
+      <span class="tl-info">
+        <span class="tl-name">${esc(m.name)}</span>
+        ${m.note ? `<span class="tl-note">${esc(m.note)}</span>` : ''}
+      </span>
+      <span class="tl-meta${low ? ' low' : ''}">${m.dose}${esc(m.unit)} · <span class="num">${m.stock}</span>${esc(m.unit)} 남음</span>
+      <span class="tl-box${done ? ' on' : ''}">${done ? CHECK_SVG : ''}</span>
+    </button>`;
 }
 
 /* ── 렌더링: 오늘 탭 ───────────────── */
 function renderToday() {
   const now = new Date();
-  headerTitle.textContent = '오늘의 복약';
-  headerSub.textContent = `${now.getMonth() + 1}월 ${now.getDate()}일 (${WEEKDAYS[now.getDay()]})`;
+  headerTitle.textContent = '오늘';
+  headerSub.className = 'header-sub';
+  headerSub.textContent = `${now.getMonth() + 1}월 ${now.getDate()}일 ${WEEKDAYS[now.getDay()]}요일`;
 
   if (state.meds.length === 0) {
     view.innerHTML = `
       <div class="empty-state">
-        <span class="emoji">💊</span>
         아직 등록된 약이 없습니다.<br>
         <b>내 약</b> 탭에서 복용 중인 약을 추가해 주세요.
       </div>`;
@@ -304,7 +335,6 @@ function renderToday() {
   if (todayMeds.length === 0) {
     view.innerHTML = `
       <div class="empty-state">
-        <span class="emoji">🌙</span>
         오늘 복용 예정인 약이 없어요.<br>
         <b>내 약</b> 탭에서 약을 추가하거나 활성화해 주세요.
       </div>`;
@@ -318,57 +348,54 @@ function renderToday() {
       if (dayLog[`${m.id}|${s}`]) taken++;
     }
   }
-  const pct = expected ? Math.round((taken / expected) * 100) : 0;
 
-  // 재고 부족 경고 배너 (복용 중인 약만)
+  // 진행 카드: 복용 1회마다 한 칸, 재고 부족 약은 알약으로
   const lowMeds = todayMeds.filter(isLow);
-  const banner = lowMeds.length
-    ? `<div class="alert-banner warn">⚠️ <b>약이 얼마 남지 않았어요:</b> ${
-        lowMeds.map(m => `${esc(m.name)} (${daysLeft(m)}일치)`).join(', ')
-      }</div>`
-    : '';
-
-  // 시간대별 복용 카드
-  let slotsHtml = '';
-  for (const slot of SLOTS) {
-    const meds = todayMeds.filter(m => m.slots.includes(slot.id));
-    if (meds.length === 0) continue;
-    slotsHtml += `<div class="slot-title">${slot.icon} ${slot.label}</div>`;
-    for (const m of meds) {
-      const done = !!dayLog[`${m.id}|${slot.id}`];
-      const low = isLow(m);
-      slotsHtml += `
-        <button class="dose-card${done ? ' taken' : ''}" data-action="toggle"
-                data-med="${m.id}" data-slot="${slot.id}">
-          <span class="dose-check">✓</span>
-          <span class="dose-info">
-            <div class="dose-name">${esc(m.name)}</div>
-            ${m.note ? `<div class="dose-note">${esc(m.note)}</div>` : ''}
-            <div class="dose-meta">${m.dose}${esc(m.unit)} ·
-              <span class="${low ? 'low' : ''}">남은 약 ${m.stock}${esc(m.unit)}</span>
-            </div>
-          </span>
-        </button>`;
-    }
-  }
-
-  view.innerHTML = `
-    ${banner}
-    <div class="card progress-card">
-      <div class="progress-label">
-        <span class="big">${
-          taken === expected ? '오늘 복약 완료! 🎉' : '오늘의 진행 상황'
-        }</span>
-        <span class="count">${taken} / ${expected} 복용</span>
+  const bar = Array.from({ length: expected }, (_, i) => `<i${i < taken ? ' class="on"' : ''}></i>`).join('');
+  const prog = `
+    <div class="prog">
+      <div class="prog-top">
+        <div class="prog-count">
+          <span class="num prog-big">${taken}</span>
+          <span class="num prog-of">/ ${expected}</span>
+          <span class="prog-unit">${taken === expected ? '모두 복용 완료' : '회 복용'}</span>
+        </div>
+        <div class="prog-low">${lowMeds.map(m =>
+          `<span class="prog-pill">${esc(m.name)} ${daysLeft(m)}일치 남음</span>`).join('')}</div>
       </div>
-      <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
-    </div>
-    ${slotsHtml}`;
+      <div class="prog-bar" style="grid-template-columns:repeat(${expected},minmax(0,1fr))">${bar}</div>
+    </div>`;
+
+  // 시간선: 시간대마다 마디 하나
+  const groups = SLOTS
+    .map(slot => ({ slot, meds: todayMeds.filter(m => m.slots.includes(slot.id)) }))
+    .filter(g => g.meds.length);
+  const doneOf = g => g.meds.every(m => dayLog[`${m.id}|${g.slot.id}`]);
+  const nextIdx = groups.findIndex(g => !doneOf(g));
+  const tl = groups.map((g, i) => {
+    const done = doneOf(g);
+    const next = i === nextIdx;
+    return tlSection({
+      kind: done ? 'done' : next ? 'next' : 'later',
+      label: g.slot.label,
+      right: done ? '모두 복용' : next ? '다음 차례' : '',
+      rows: g.meds.map(m => doseRowHtml(m, g.slot.id, !!dayLog[`${m.id}|${g.slot.id}`])).join(''),
+      first: i === 0,
+      last: i === groups.length - 1,
+      upDone: i > 0 && doneOf(groups[i - 1]),
+      downDone: done,
+    });
+  }).join('');
+
+  view.innerHTML = `${prog}<div class="tl tl-today">${tl}</div>`;
 }
 
 /* ── 렌더링: 내 약 탭 ──────────────── */
+let expandedMed = null; // 펼쳐 둔 약 id (한 번에 하나)
+
 function renderMeds() {
   headerTitle.textContent = '내 약';
+  headerSub.className = 'header-sub';
   headerSub.textContent = `${state.meds.length}개 등록됨`;
 
   let html = '';
@@ -376,155 +403,170 @@ function renderMeds() {
     const left = daysLeft(m);
     const low = isLow(m);
     const status = medStatus(m);
+    const open = expandedMed === m.id;
 
     // 상태 칩
     const statusChip =
-      status === 'paused' ? `<span class="chip chip-paused">비활성</span>` :
-      status === 'ended'  ? `<span class="chip chip-ended">기간 만료</span>` : '';
+      status === 'paused' ? `<span class="chip off">비활성</span>` :
+      status === 'ended'  ? `<span class="chip off">기간 만료</span>` : '';
     // 복용 기간 칩
     const periodChip = m.endDate
       ? `<span class="chip">~${m.endDate.slice(5).replace('-', '/')}까지</span>` : '';
+
+    // 남은 수량: 복용 중이면 며칠치, 부족하면 경고 색
+    const qty = status !== 'active' || left === Infinity
+      ? `<span class="med-qty"><span class="num">${m.stock}</span>${esc(m.unit)} 남음</span>`
+      : `<span class="med-qty${low ? ' low' : ''}"><span class="num">${m.stock}</span>${esc(m.unit)} · ${left}일치${low ? ' 남음' : ''}</span>`;
 
     // 상태별 액션 버튼
     let actions = '';
     if (status === 'active') {
       actions = `
-        <button class="btn-sm" data-action="refill" data-med="${m.id}">재고 추가</button>
-        <button class="btn-sm" data-action="edit" data-med="${m.id}">수정</button>
-        <button class="btn-sm" data-action="set-active" data-med="${m.id}" data-val="0">비활성화</button>
-        <button class="btn-sm danger" data-action="delete" data-med="${m.id}">삭제</button>`;
+        <button class="pill primary" data-action="refill" data-med="${m.id}">재고 추가</button>
+        <button class="pill" data-action="edit" data-med="${m.id}">수정</button>
+        <button class="pill" data-action="set-active" data-med="${m.id}" data-val="0">비활성화</button>
+        <button class="pill danger" data-action="delete" data-med="${m.id}">삭제</button>`;
     } else if (status === 'paused') {
       actions = `
-        <button class="btn-sm" data-action="edit" data-med="${m.id}">수정</button>
-        <button class="btn-sm activate" data-action="set-active" data-med="${m.id}" data-val="1">활성화</button>
-        <button class="btn-sm danger" data-action="delete" data-med="${m.id}">삭제</button>`;
+        <button class="pill" data-action="edit" data-med="${m.id}">수정</button>
+        <button class="pill primary" data-action="set-active" data-med="${m.id}" data-val="1">활성화</button>
+        <button class="pill danger" data-action="delete" data-med="${m.id}">삭제</button>`;
     } else { // ended
       actions = `
-        <button class="btn-sm" data-action="edit" data-med="${m.id}">수정</button>
-        <button class="btn-sm activate" data-action="restart-med" data-med="${m.id}">다시 시작</button>
-        <button class="btn-sm danger" data-action="delete" data-med="${m.id}">삭제</button>`;
+        <button class="pill" data-action="edit" data-med="${m.id}">수정</button>
+        <button class="pill primary" data-action="restart-med" data-med="${m.id}">다시 시작</button>
+        <button class="pill danger" data-action="delete" data-med="${m.id}">삭제</button>`;
     }
 
     html += `
-      <div class="card med-card${status !== 'active' ? ' inactive' : ''}">
-        <div class="med-top">
-          <div>
-            <div class="med-name">${esc(m.name)} ${statusChip}</div>
-            <div class="med-chips">
-              ${m.slots.length
-                ? m.slots.map(s => `<span class="chip primary">${slotLabel(s)}</span>`).join('')
-                : `<span class="chip">필요할 때</span>`}
-              <span class="chip">1회 ${m.dose}${esc(m.unit)}</span>
-              ${periodChip}
-            </div>
-          </div>
-        </div>
-        ${m.note ? `<div class="med-note">${esc(m.note)}</div>` : ''}
-        <div class="stock-row">
-          <div class="stock-num ${low && status === 'active' ? 'low' : ''}">
-            ${m.stock}${esc(m.unit)} 남음
-            <small>(약 ${left === Infinity ? '-' : left + '일치'})</small>
-          </div>
-        </div>
-        <div class="med-actions">${actions}</div>
+      <div class="med-item${open ? ' open' : ''}${status !== 'active' ? ' inactive' : ''}">
+        <button class="med-row" data-action="med-expand" data-med="${m.id}" aria-expanded="${open}">
+          <span class="med-line">
+            <span class="med-name">${esc(m.name)}</span>
+            ${qty}
+          </span>
+          <span class="med-chips">
+            ${statusChip}
+            ${m.slots.length
+              ? m.slots.map(s => `<span class="chip${status === 'active' ? ' slot' : ''}">${slotLabel(s)}</span>`).join('')
+              : `<span class="chip">필요할 때</span>`}
+            <span class="chip">1회 ${m.dose}${esc(m.unit)}</span>
+            ${periodChip}
+          </span>
+        </button>
+        ${open ? `
+          <div class="med-body">
+            ${m.note ? `<div class="med-note">${esc(m.note)}</div>` : ''}
+            <div class="med-actions">${actions}</div>
+          </div>` : ''}
       </div>`;
   }
 
-  if (state.meds.length === 0) {
-    html = `
-      <div class="empty-state">
-        <span class="emoji">💊</span>
-        복용 중인 약을 등록해 보세요.
-      </div>`;
-  }
+  html = state.meds.length === 0
+    ? `<div class="empty-state">복용 중인 약을 등록해 보세요.</div>`
+    : `<div class="med-list">${html}</div>`;
 
   view.innerHTML =
       `<div class="add-btns">
-         <button class="btn-primary" data-action="add">＋ 약 추가</button>
-         <button class="btn-primary rx-open-btn" data-action="rx-open">📷 약봉투로 추가하기</button>
+         <button class="btn-accent" data-action="add">${PLUS_SVG}약 추가</button>
+         <button class="btn-outline" data-action="rx-open">${CAMERA_SVG}약봉투로 추가</button>
        </div>`
     + html
     + syncCardHtml()
-    + `<div class="card backup-card">
-         <div class="backup-title">데이터 백업</div>
-         <div class="backup-desc">
+    + `<section class="sec">
+         <h2>데이터 백업</h2>
+         <div class="desc">
            복약 기록은 이 기기에만 저장됩니다. 가끔 백업 파일을 만들어
            <b>iCloud Drive(파일 앱)</b>에 저장해 두면, 기기를 바꾸거나
            실수로 데이터가 지워져도 안전하게 복원할 수 있어요.
          </div>
-         <div class="backup-btns">
-           <button class="btn-sm" data-action="export-data">⬆️ 백업 내보내기</button>
-           <button class="btn-sm" data-action="import-data">⬇️ 백업 가져오기</button>
+         <div class="sec-btns">
+           <button class="pill" data-action="export-data">백업 내보내기</button>
+           <button class="pill" data-action="import-data">백업 가져오기</button>
          </div>
-       </div>`;
+       </section>`;
 }
 
 /* ── 렌더링: 기록 탭 ───────────────── */
-function renderHistory() {
-  headerTitle.textContent = '복약 기록';
-  headerSub.textContent = '';
+function histRowHtml(m, slotId, took, past) {
+  const missed = past && !took;
+  const attrs = past === null ? '' : ` data-action="toggle-history" data-med="${m.id}" data-slot="${slotId}"`;
+  const inner = `
+      <span class="tl-info"><span class="tl-name">${esc(m.name)}</span></span>
+      ${past === null ? '<span class="tl-status">예정</span>' : missed ? '<span class="tl-status no">안 먹음</span>' : ''}
+      <span class="tl-box${took ? ' on' : missed ? ' warn' : ''}">${took ? CHECK_SVG : ''}</span>`;
+  const cls = `tl-row${missed ? ' bold' : ''}`;
+  // 앞날(past === null)은 누를 수 없다
+  return past === null ? `<div class="${cls}">${inner}</div>` : `<button class="${cls}"${attrs}>${inner}</button>`;
+}
 
+function renderHistory() {
   const y = calCursor.getFullYear();
   const mo = calCursor.getMonth();
+  headerTitle.textContent = '기록';
+  headerSub.className = 'header-sub nav';
+  headerSub.innerHTML =
+    `<button class="hdr-nav" data-action="cal-prev" aria-label="이전 달">${CHEV_L}</button>
+     <span><span class="num">${y}</span>년 <span class="num">${mo + 1}</span>월</span>
+     <button class="hdr-nav" data-action="cal-next" aria-label="다음 달">${CHEV_R}</button>`;
+
   const firstWd = new Date(y, mo, 1).getDay();
   const lastDay = new Date(y, mo + 1, 0).getDate();
   const todayK = dateKey(new Date());
 
   let cells = WEEKDAYS.map(w => `<div class="cal-wd">${w}</div>`).join('');
-  for (let i = 0; i < firstWd; i++) cells += `<div class="cal-day out"></div>`;
+  for (let i = 0; i < firstWd; i++) cells += `<div></div>`;
   for (let d = 1; d <= lastDay; d++) {
     const dk = dateKey(new Date(y, mo, d));
     const st = dayStatus(dk);
-    const dot = (st === 'full' || st === 'partial' || st === 'missed')
-      ? `<span class="cal-dot ${st}"></span>` : `<span class="cal-dot"></span>`;
+    const dotCls = { full: 'full', partial: 'part', missed: 'miss' }[st];
     cells += `
-      <button class="cal-day${dk === selectedDate ? ' selected' : ''}${dk === todayK ? ' today-mark' : ''}"
+      <button class="cal-day${dk > todayK ? ' future' : ''}${dk === selectedDate ? ' selected' : ''}${dk === todayK ? ' today-mark' : ''}"
               data-action="pick-day" data-date="${dk}">
-        ${d}${dot}
+        <span class="cn">${d}</span><span class="ct${dotCls ? ' ' + dotCls : ''}"></span>
       </button>`;
   }
 
-  // 선택한 날짜 상세
+  // 선택한 날짜 상세: 오늘 탭과 같은 시간선, 시간대별로 묶는다
   const selMeds = state.meds.filter(m => isExpectedOn(m, selectedDate));
   const selLog = state.log[selectedDate] || {};
+  const isFuture = selectedDate > todayK;
+  const isPast = selectedDate < todayK;
   let detail = '';
   if (selMeds.length === 0) {
-    detail = `<div class="empty-state" style="padding:24px">이 날짜의 기록이 없습니다.</div>`;
+    detail = `<div class="empty-state small">이 날짜의 기록이 없습니다.</div>`;
   } else {
-    for (const m of selMeds) {
-      for (const s of m.slots) {
-        const took = !!selLog[`${m.id}|${s}`];
-        const future = selectedDate > todayK;
-        detail += `
-          <div class="detail-row${future ? '' : ' tappable'}"
-               ${future ? '' : `data-action="toggle-history" data-med="${m.id}" data-slot="${s}"`}>
-            <span>${esc(m.name)} <small style="color:var(--text-sub)">· ${slotLabel(s)}</small></span>
-            <span class="detail-status ${future ? 'na' : took ? 'ok' : 'no'}">
-              ${future ? '예정' : took ? '복용함 ✓' : '안 먹음 · 탭하여 기록'}
-            </span>
-          </div>`;
-      }
-    }
+    const groups = SLOTS
+      .map(slot => ({ slot, meds: selMeds.filter(m => m.slots.includes(slot.id)) }))
+      .filter(g => g.meds.length);
+    detail = `<div class="tl">${groups.map((g, i) => {
+      const allTaken = g.meds.every(m => selLog[`${m.id}|${g.slot.id}`]);
+      return tlSection({
+        kind: allTaken ? 'done' : (isPast ? 'miss' : 'later'),
+        label: g.slot.label,
+        right: allTaken ? '모두 복용' : '',
+        rows: g.meds.map(m => histRowHtml(m, g.slot.id, !!selLog[`${m.id}|${g.slot.id}`], isFuture ? null : isPast)).join(''),
+        first: i === 0,
+        last: i === groups.length - 1,
+        upDone: false,
+        downDone: false,
+      });
+    }).join('')}</div>`;
   }
 
+  const wd = WEEKDAYS[new Date(selectedDate + 'T00:00:00').getDay()];
+  const [, sm, sd] = selectedDate.split('-').map(Number);
   view.innerHTML = `
-    <div class="cal-nav">
-      <button data-action="cal-prev">‹</button>
-      <h2>${y}년 ${mo + 1}월</h2>
-      <button data-action="cal-next">›</button>
+    <div class="cal-grid">${cells}</div>
+    <div class="cal-legend">
+      <span><span class="ct full"></span>모두 복용</span>
+      <span><span class="ct part"></span>일부 복용</span>
+      <span><span class="ct miss"></span>안 먹음</span>
+      <span class="today-key"><i></i>오늘</span>
     </div>
-    <div class="card">
-      <div class="cal-grid">${cells}</div>
-      <div class="cal-legend">
-        <span><span class="cal-dot full"></span>모두 복용</span>
-        <span><span class="cal-dot partial"></span>일부 복용</span>
-        <span><span class="cal-dot missed"></span>안 먹음</span>
-      </div>
-    </div>
-    <div class="card day-detail">
-      <h3>${fmtDateKo(selectedDate)}</h3>
-      ${selMeds.length && selectedDate <= todayK
-        ? `<p class="detail-hint">각 항목을 탭하면 복용 여부를 바꿀 수 있어요.</p>` : ''}
+    <div class="day-detail">
+      <h2>${sm}월 ${sd}일 ${wd}요일</h2>
+      ${selMeds.length && !isFuture ? `<p class="detail-hint">항목을 누르면 복용 여부를 바꿀 수 있어요.</p>` : ''}
       ${detail}
     </div>`;
 }
@@ -548,7 +590,7 @@ function openMedForm(med, draft) {
       <div class="modal-sheet">
         <h2>${isEdit ? '약 정보 수정' : '새 약 추가'}</h2>
         <div class="field">
-          <label>약 이름</label>
+          <label for="f-name">약 이름</label>
           <input type="text" id="f-name" value="${esc(m.name)}" placeholder="예: 혈압약, 오메가3">
         </div>
         <div class="field">
@@ -556,18 +598,18 @@ function openMedForm(med, draft) {
           <div class="slot-picker">
             ${SLOTS.map(s => `
               <button type="button" class="slot-opt${m.slots.includes(s.id) ? ' on' : ''}"
-                      data-action="slot-toggle" data-slot="${s.id}">${s.icon} ${s.label}</button>
+                      data-action="slot-toggle" data-slot="${s.id}">${s.label}</button>
             `).join('')}
           </div>
           <div class="slot-hint" id="slot-hint"${m.slots.length ? ' style="display:none"' : ''}>복용 시간을 고르지 않으면 오늘 탭에 뜨지 않아요</div>
         </div>
         <div class="field-row">
           <div class="field">
-            <label>1회 복용량</label>
-            <input type="number" id="f-dose" value="${m.dose}" min="1" inputmode="numeric">
+            <label for="f-dose">1회 복용량</label>
+            <input type="number" class="num" id="f-dose" value="${m.dose}" min="1" inputmode="numeric">
           </div>
           <div class="field">
-            <label>단위</label>
+            <label for="f-unit">단위</label>
             <select id="f-unit">
               ${UNITS.map(u => `<option value="${u}"${u === m.unit ? ' selected' : ''}>${u}</option>`).join('')}
             </select>
@@ -575,12 +617,12 @@ function openMedForm(med, draft) {
         </div>
         <div class="field-row">
           <div class="field">
-            <label>현재 보유 수량</label>
-            <input type="number" id="f-stock" value="${m.stock}" min="0" inputmode="numeric">
+            <label for="f-stock">현재 보유 수량</label>
+            <input type="number" class="num" id="f-stock" value="${m.stock}" min="0" inputmode="numeric">
           </div>
           <div class="field">
-            <label>며칠치 남으면 경고?</label>
-            <input type="number" id="f-lowdays" value="${m.lowDays ?? 3}" min="1" inputmode="numeric">
+            <label for="f-lowdays">며칠치 남으면 경고?</label>
+            <input type="number" class="num" id="f-lowdays" value="${m.lowDays ?? 3}" min="1" inputmode="numeric">
           </div>
         </div>
         <div class="field">
@@ -591,18 +633,18 @@ function openMedForm(med, draft) {
             <button type="button" class="slot-opt period-opt${m.endDate ? ' on' : ''}"
                     data-action="period-mode" data-mode="fixed">기간 지정</button>
           </div>
-          <div id="period-detail" style="margin-top:10px;${m.endDate ? '' : 'display:none'}">
+          <div id="period-detail"${m.endDate ? '' : ' style="display:none"'}>
             <div class="period-chips">
               ${[3, 5, 7, 14, 30].map(n =>
                 `<button type="button" class="chip-btn" data-action="period-days" data-days="${n}">${n}일</button>`
               ).join('')}
             </div>
-            <label style="display:block;font-size:0.85rem;font-weight:700;color:var(--text-sub);margin:10px 0 6px">복용 종료일 (이 날까지 복용)</label>
-            <input type="date" id="f-enddate" value="${m.endDate || ''}">
+            <label class="period-label" for="f-enddate">복용 종료일 (이 날까지 복용)</label>
+            <input type="date" class="num" id="f-enddate" value="${m.endDate || ''}">
           </div>
         </div>
         <div class="field">
-          <label>주의점</label>
+          <label for="f-note">주의점</label>
           <textarea id="f-note" rows="3" maxlength="500" placeholder="예: 식후 30분, 졸음 주의">${esc(m.note || '')}</textarea>
         </div>
         <div class="modal-btns">
@@ -621,8 +663,8 @@ function openRefillModal(med) {
       <div class="modal-sheet">
         <h2>재고 추가 — ${esc(med.name)}</h2>
         <div class="field">
-          <label>추가할 수량 (현재 ${med.stock}${esc(med.unit)})</label>
-          <input type="number" id="f-refill" value="30" min="1" inputmode="numeric">
+          <label for="f-refill">추가할 수량 (현재 ${med.stock}${esc(med.unit)})</label>
+          <input type="number" class="num" id="f-refill" value="30" min="1" inputmode="numeric">
         </div>
         <div class="modal-btns">
           <button class="btn-cancel" data-action="modal-close">취소</button>
@@ -726,32 +768,41 @@ function rxAskHtml(md) {
     <div class="modal-overlay">
       <div class="modal-sheet">
         <h2>약봉투로 약 추가하기</h2>
-        <div class="field">
-          <label>① 약봉투 사진을 찍거나 고르세요</label>
-          <button type="button" class="btn-sm rx-wide" data-action="rx-photo-pick">📷 사진 찍기 · 고르기</button>
-          <div class="rx-photo-name" id="rx-photo-name">${esc(rxPhotoText())}</div>
-          <p class="rx-guide">이름과 주민등록번호 부분은 가리고 찍어도 됩니다. 사진은 앱에 저장되지 않습니다.</p>
-        </div>
-        <div class="field">
-          <label>② AI 앱으로 보내세요</label>
-          ${rxCanShare()
-            ? `<button type="button" class="rx-share-btn" data-action="rx-share">사진과 함께 AI 앱으로 보내기</button>
-               <p class="rx-guide">공유 창에서 AI 앱(Claude, ChatGPT, Gemini 등)을 고르세요. 질문도 함께 복사됩니다. AI 앱이 안 보이면 앱 줄 끝의 "더 보기"에서 추가할 수 있습니다.</p>`
-            : `<p class="rx-guide">이 기기에서는 사진을 바로 보낼 수 없습니다. 아래 질문을 복사한 뒤 AI 앱에서 사진을 첨부해 함께 보내세요.</p>`}
-          <label>보내기가 안 되면: 질문을 복사해 AI 앱에서 사진과 함께 직접 보내세요</label>
-          <textarea id="rx-prompt" class="plain" rows="3" readonly>${esc(Rx.buildPrompt())}</textarea>
-          <button type="button" class="btn-sm rx-wide" data-action="rx-copy">질문 복사</button>
-        </div>
-        <div class="field">
-          <label>③ AI의 답을 붙여 넣으세요</label>
-          <textarea id="rx-reply" class="plain" rows="6" maxlength="20000" placeholder="여기에 답을 붙여 넣기">${esc(md.reply)}</textarea>
-          <button type="button" class="btn-sm rx-wide" data-action="rx-paste">붙여 넣기</button>
-        </div>
+        <section class="rx-step">
+          <div class="rx-rail"><span class="rx-num num">1</span><span class="rx-line"></span></div>
+          <div class="rx-body">
+            <div class="rx-step-title">약봉투 사진을 찍거나 고르세요</div>
+            <button type="button" class="rx-wide" data-action="rx-photo-pick">${CAMERA_SVG}사진 찍기 · 고르기</button>
+            <div class="rx-photo-name" id="rx-photo-name">${esc(rxPhotoText())}</div>
+            <p class="rx-guide">이름과 주민등록번호 부분은 가리고 찍어도 됩니다. 사진은 앱에 저장되지 않습니다.</p>
+          </div>
+        </section>
+        <section class="rx-step">
+          <div class="rx-rail"><span class="rx-num num">2</span><span class="rx-line"></span></div>
+          <div class="rx-body">
+            <div class="rx-step-title">AI 앱으로 보내세요</div>
+            ${rxCanShare()
+              ? `<button type="button" class="rx-share-btn" data-action="rx-share">사진과 함께 AI 앱으로 보내기</button>
+                 <p class="rx-guide">공유 창에서 AI 앱(Claude, ChatGPT, Gemini 등)을 고르세요. 질문도 함께 복사됩니다. AI 앱이 안 보이면 앱 줄 끝의 "더 보기"에서 추가할 수 있습니다.</p>`
+              : `<p class="rx-guide">이 기기에서는 사진을 바로 보낼 수 없습니다. 아래 질문을 복사한 뒤 AI 앱에서 사진을 첨부해 함께 보내세요.</p>`}
+            <label class="lb" for="rx-prompt">보내기가 안 되면: 질문을 복사해 AI 앱에서 사진과 함께 직접 보내세요</label>
+            <textarea id="rx-prompt" class="plain" rows="3" readonly>${esc(Rx.buildPrompt())}</textarea>
+            <button type="button" class="rx-wide" data-action="rx-copy">질문 복사</button>
+          </div>
+        </section>
+        <section class="rx-step">
+          <div class="rx-rail"><span class="rx-num num">3</span></div>
+          <div class="rx-body">
+            <label class="rx-step-title" for="rx-reply">AI의 답을 붙여 넣으세요</label>
+            <textarea id="rx-reply" class="plain" rows="6" maxlength="20000" placeholder="여기에 답을 붙여 넣기">${esc(md.reply)}</textarea>
+            <button type="button" class="rx-wide" data-action="rx-paste">붙여 넣기</button>
+          </div>
+        </section>
         <div class="rx-msg" id="rx-msg" role="status"></div>
         <div class="rx-err" id="rx-err" role="alert"></div>
         <div class="modal-btns">
           <button class="btn-cancel" data-action="modal-close">취소</button>
-          <button class="btn-save" data-action="rx-parse">읽어 오기</button>
+          <button class="btn-save btn-ink" data-action="rx-parse">읽어 오기</button>
         </div>
       </div>
     </div>`;
@@ -761,12 +812,15 @@ function rxCardHtml(it, i, md) {
   const dup = it.name.trim() && state.meds.some(m => m.name.trim() === it.name.trim());
   const units = UNITS.includes(it.unit) ? UNITS : [...UNITS, it.unit];
   return `
-    <div class="card rx-card" id="rx-card-${i}">
-      <label class="rx-on"><input type="checkbox" data-idx="${i}" data-f="on"${it.on ? ' checked' : ''}> 등록</label>
+    <section class="rx-item" id="rx-card-${i}">
+      <div class="rx-head">
+        <label class="rx-on"><input type="checkbox" data-idx="${i}" data-f="on"${it.on ? ' checked' : ''}>등록</label>
+        <span class="num rx-count">${i + 1} / ${md.items.length}</span>
+      </div>
       <div class="rx-usage">약봉투: ${esc(it.usageText) || '(적힌 용법 없음)'}</div>
       ${dup ? '<div class="rx-warn">같은 이름의 약이 이미 있어요.</div>' : ''}
       <div class="field">
-        <label>약 이름${rxWarnTag(it, 'name')}</label>
+        <label for="rx-name-${i}">약 이름${rxWarnTag(it, 'name')}</label>
         <input type="text" id="rx-name-${i}" data-idx="${i}" data-f="name" value="${esc(it.name)}">
       </div>
       <div class="field">
@@ -774,7 +828,7 @@ function rxCardHtml(it, i, md) {
         <div class="slot-picker">
           ${SLOTS.map(s => `
             <button type="button" class="slot-opt${it.slots.includes(s.id) ? ' on' : ''}"
-                    data-action="slot-toggle" data-idx="${i}" data-slot="${s.id}">${s.icon} ${s.label}</button>
+                    data-action="slot-toggle" data-idx="${i}" data-slot="${s.id}">${s.label}</button>
           `).join('')}
         </div>
         ${it.irregular ? '<div class="rx-warn">매일 먹는 약이 아닐 수 있어요. 복용 시간을 직접 골라 주세요.</div>' : ''}
@@ -782,7 +836,7 @@ function rxCardHtml(it, i, md) {
       <div class="field-row">
         <div class="field">
           <label>1회 복용량${rxWarnTag(it, 'dose')}</label>
-          <input type="number" data-idx="${i}" data-f="dose" value="${Number(it.dose)}" min="1" inputmode="numeric">
+          <input type="number" class="num" data-idx="${i}" data-f="dose" value="${Number(it.dose)}" min="1" inputmode="numeric">
         </div>
         <div class="field">
           <label>단위${rxWarnTag(it, 'unit')}</label>
@@ -794,18 +848,18 @@ function rxCardHtml(it, i, md) {
       <div class="field-row">
         <div class="field">
           <label>투약일수${rxWarnTag(it, 'days')} <span class="rx-end" id="rx-end-${i}">${esc(rxEndText(it, md.startDate))}</span></label>
-          <input type="number" data-idx="${i}" data-f="days" value="${it.days == null ? '' : Number(it.days)}" min="1" max="365" inputmode="numeric" placeholder="비우면 계속 복용">
+          <input type="number" class="num" data-idx="${i}" data-f="days" value="${it.days == null ? '' : Number(it.days)}" min="1" max="365" inputmode="numeric" placeholder="비우면 계속 복용">
         </div>
         <div class="field">
           <label>재고</label>
-          <input type="number" id="rx-stock-${i}" data-idx="${i}" data-f="stock" value="${it.stock == null ? '' : Number(it.stock)}" min="0" inputmode="numeric">
+          <input type="number" class="num" id="rx-stock-${i}" data-idx="${i}" data-f="stock" value="${it.stock == null ? '' : Number(it.stock)}" min="0" inputmode="numeric">
         </div>
       </div>
       <div class="field">
         <label>주의점${rxWarnTag(it, 'note')}</label>
         <textarea class="plain" rows="3" maxlength="500" data-idx="${i}" data-f="note">${esc(it.note)}</textarea>
       </div>
-    </div>`;
+    </section>`;
 }
 
 function rxReviewHtml(md) {
@@ -814,9 +868,9 @@ function rxReviewHtml(md) {
     <div class="modal-overlay">
       <div class="modal-sheet">
         <h2>약봉투와 비교해 확인</h2>
-        <div class="field">
-          <label>복용 시작일${md.dispensedDate ? ` <span class="rx-end">(조제일 ${esc(md.dispensedDate)})</span>` : ''}</label>
-          <input type="date" id="rx-start" value="${esc(md.startDate)}">
+        <div class="field rx-start">
+          <label for="rx-start">복용 시작일${md.dispensedDate ? ` <span class="rx-end">(조제일 <span class="num">${esc(md.dispensedDate)}</span>)</span>` : ''}</label>
+          <input type="date" class="num" id="rx-start" value="${esc(md.startDate)}">
         </div>
         ${md.items.map((it, i) => rxCardHtml(it, i, md)).join('')}
         <div class="rx-btns">
@@ -1107,44 +1161,44 @@ importInput.addEventListener('change', () => {
 function syncCardHtml() {
   if (sync.mode === 'cloud') {
     const badge = {
-      connecting: ['연결 중…', 'badge-wait'],
-      synced:     ['동기화됨', 'badge-on'],
-      error:      ['연결 오류', 'badge-err'],
-      local:      ['대기 중', 'badge-wait'],
-    }[syncStatus] || ['동기화됨', 'badge-on'];
+      connecting: ['연결 중…', ''],
+      synced:     ['동기화됨', ' slot'],
+      error:      ['연결 오류', ' warn'],
+      local:      ['대기 중', ''],
+    }[syncStatus] || ['동기화됨', ' slot'];
     return `
-      <div class="card sync-card">
-        <div class="sync-head">
-          <span class="sync-title">☁️ 클라우드 동기화</span>
-          <span class="sync-badge ${badge[1]}">${badge[0]}</span>
+      <section class="sec">
+        <div class="sec-head">
+          <h2>클라우드 동기화</h2>
+          <span class="chip${badge[1]}">${badge[0]}</span>
         </div>
-        <div class="backup-desc">
+        <div class="desc">
           약을 체크할 때마다 클라우드에 자동 저장되고, 같은 동기화 코드를
           넣은 다른 기기와 실시간으로 공유됩니다.
         </div>
-        ${syncStatus === 'error' ? `<div class="alert-banner warn" style="margin:0 0 12px">
+        ${syncStatus === 'error' ? `<div class="sec-err">
           연결에 실패했습니다. 인터넷 연결과 Firebase 설정을 확인해 주세요.</div>` : ''}
-        <div class="backup-btns">
-          <button class="btn-sm" data-action="sync-showcode">📋 동기화 코드 보기</button>
-          <button class="btn-sm danger" data-action="sync-off">동기화 끄기</button>
+        <div class="sec-btns">
+          <button class="pill" data-action="sync-showcode">동기화 코드 보기</button>
+          <button class="pill danger" data-action="sync-off">동기화 끄기</button>
         </div>
-      </div>`;
+      </section>`;
   }
   return `
-    <div class="card sync-card">
-      <div class="sync-head">
-        <span class="sync-title">☁️ 클라우드 동기화</span>
-        <span class="sync-badge badge-off">로컬 전용</span>
+    <section class="sec">
+      <div class="sec-head">
+        <h2>클라우드 동기화</h2>
+        <span class="chip">로컬 전용</span>
       </div>
-      <div class="backup-desc">
+      <div class="desc">
         지금은 이 기기에만 데이터가 저장됩니다. 클라우드 동기화를 켜면
         기록할 때마다 자동 저장되고 여러 기기에서 같은 기록을 볼 수 있어요.
         (무료 Firebase 계정이 필요합니다.)
       </div>
-      <div class="backup-btns">
-        <button class="btn-sm" data-action="sync-setup">클라우드 동기화 설정</button>
+      <div class="sec-btns">
+        <button class="pill" data-action="sync-setup">클라우드 동기화 설정</button>
       </div>
-    </div>`;
+    </section>`;
 }
 
 // Firebase 설정 스니펫(또는 JSON)에서 설정 객체를 추출.
@@ -1182,16 +1236,16 @@ function openSyncModal() {
     <div class="modal-overlay" data-action="modal-dismiss">
       <div class="modal-sheet">
         <h2>클라우드 동기화 설정</h2>
-        <div class="backup-desc" style="margin-bottom:16px">
+        <div class="desc" style="margin-bottom:16px">
           Firebase 콘솔에서 복사한 <b>firebaseConfig</b> 값을 붙여넣으세요.
           (설정 방법은 README의 안내를 참고하세요.)
         </div>
         <div class="field">
-          <label>Firebase 설정</label>
+          <label for="f-fbconfig">Firebase 설정</label>
           <textarea id="f-fbconfig" rows="6" placeholder='{ "apiKey": "...", "authDomain": "...", "projectId": "...", "appId": "..." }'></textarea>
         </div>
         <div class="field">
-          <label>다른 기기에서 쓰던 동기화 코드가 있나요? (없으면 비워두세요)</label>
+          <label for="f-synccode">다른 기기에서 쓰던 동기화 코드가 있나요? (없으면 비워두세요)</label>
           <input type="text" id="f-synccode" placeholder="기존 코드 입력 (선택)">
         </div>
         <div class="modal-btns">
@@ -1262,7 +1316,7 @@ function showSyncCode() {
     <div class="modal-overlay" data-action="modal-dismiss">
       <div class="modal-sheet">
         <h2>동기화 코드</h2>
-        <div class="backup-desc" style="margin-bottom:12px">
+        <div class="desc" style="margin-bottom:12px">
           다른 기기(아이패드 등)에서 같은 기록을 보려면, 그 기기의 클라우드
           설정에서 아래 코드를 입력하세요. <b>이 코드는 비밀번호처럼 다루세요.</b>
         </div>
@@ -1292,6 +1346,10 @@ document.addEventListener('click', (e) => {
       openMedForm(null);
       break;
     case 'rx-open': openRxModal(); break;
+    case 'med-expand':
+      expandedMed = expandedMed === el.dataset.med ? null : el.dataset.med;
+      render();
+      break;
     case 'rx-photo-pick':
       if (rxPhotoInput) rxPhotoInput.click();
       else rxSetMsg('rx-msg', '사진을 고를 수 없어요. 앱을 다시 열어 주세요.');
@@ -1422,6 +1480,8 @@ modalRoot.addEventListener('change', onModalInput);
 
 document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.addEventListener('click', () => {
+    // 탭을 바꾸면 맨 위부터 보여 준다(앞 탭에서 내린 만큼 내려가 있지 않게)
+    if (btn.dataset.tab !== currentTab) window.scrollTo(0, 0);
     currentTab = btn.dataset.tab;
     ui.tab = currentTab;
     saveUi();
