@@ -1,0 +1,14 @@
+#!/bin/sh
+# 커밋할 때 빌드 번호(이 커밋까지의 커밋 수)를 build.js에 써 넣고 같이 커밋한다.
+# 한 번만 켜 두면 된다: git config core.hooksPath .githooks
+set -e
+cd "$(git rev-parse --show-toplevel)"
+
+if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+  n=null  # 기록이 잘린 저장소에서는 수가 틀리므로 비운다
+else
+  n=$(( $(git rev-list --count HEAD) + 1 ))
+fi
+
+printf '// 커밋할 때 .githooks/pre-commit 이 만든다. 손으로 고치지 않는다.\nwindow.BUILD_NUMBER = %s;\n' "$n" > build.js
+git add build.js

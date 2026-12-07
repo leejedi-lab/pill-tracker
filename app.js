@@ -17,8 +17,11 @@ const SLOT_IDS = SLOTS.map(s => s.id);
 
 /* 앱 버전 / 배포일 — 새로 배포할 때마다 함께 갱신하세요.
    (sw.js의 CACHE_VERSION도 같이 올려야 기기에 새 버전이 반영됩니다.) */
-const APP_VERSION = '1.4.1';
-const BUILD_DATE = '2026-12-05';
+const APP_VERSION = '1.4.2';
+const BUILD_DATE = '2026-12-08';
+// 빌드 번호는 build.js가 정한다(손으로 고치지 않는다). 읽지 못하면 버전만 보인다.
+const VERSION_LABEL = Number.isInteger(window.BUILD_NUMBER)
+  ? `${APP_VERSION} (${window.BUILD_NUMBER})` : APP_VERSION;
 
 /* ── 상태 ─────────────────────────── */
 // state.meds: [{ id, name, dose, unit, slots:[], stock, lowDays, endDate, note, active, created }]
@@ -272,7 +275,7 @@ function render() {
   else renderHistory();
   // 화면 하단에 버전·배포일 표시
   view.insertAdjacentHTML('beforeend',
-    `<div class="app-version">v${APP_VERSION} · ${BUILD_DATE}</div>`);
+    `<div class="app-version">v${VERSION_LABEL} · ${BUILD_DATE}</div>`);
 }
 
 /* ── 렌더링: 시간선 (오늘·기록 공용) ─────

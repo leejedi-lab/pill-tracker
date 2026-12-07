@@ -24,6 +24,7 @@
 | `rx.js` | 약봉투 등록용: 질문문 만들기, AI 답 읽기와 검증 |
 | `manifest.webmanifest` | 홈 화면 설치용 PWA 설정 |
 | `sw.js` | 오프라인 지원 서비스 워커 |
+| `build.js` | 빌드 번호(커밋할 때 자동 생성, 손으로 고치지 않음) |
 | `cloud.js` | (선택) Firebase 클라우드 동기화 모듈 |
 | `icons/` | 앱 아이콘 |
 
@@ -106,3 +107,9 @@ npx serve .
 ## 파일 수정 후 배포 시 주의
 
 `sw.js`의 `CACHE_VERSION` 값을 올려야(예: `v3` → `v4`) 이미 설치한 기기에 새 버전이 반영됩니다.
+
+저장소를 새로 클론했다면 커밋 전에 빌드 번호 훅을 한 번 켭니다.
+
+```powershell
+git config core.hooksPath .githooks
+```

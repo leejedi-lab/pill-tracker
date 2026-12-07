@@ -1,0 +1,2 @@
+# 훅 스크립트는 sh가 읽으므로 항상 LF
+.githooks/* text eol=lf

@@ -59,13 +59,17 @@
 
 코드를 고치고 push하기 전에 **세 값을 함께 올립니다.** 하나라도 빠지면 이미 설치한 아이폰에 새 버전이 반영되지 않습니다.
 
-1. `sw.js` — `CACHE_VERSION` (현재 `pill-tracker-v13`)
-2. `app.js` — `APP_VERSION` (현재 `1.4.1`)
-3. `app.js` — `BUILD_DATE` (현재 `2026-12-05`)
+1. `sw.js` — `CACHE_VERSION` (현재 `pill-tracker-v14`)
+2. `app.js` — `APP_VERSION` (현재 `1.4.2`)
+3. `app.js` — `BUILD_DATE` (현재 `2026-12-08`)
 
 버전은 앱 모든 화면 하단에 표시되므로, 기기에서 반영 여부를 눈으로 확인할 수 있습니다.
 
-`sw.js`의 `SHELL` 배열에 캐시할 파일 목록이 있습니다. **새 파일을 추가하면 이 배열에도 넣어야** 오프라인에서 동작합니다.
+`sw.js`의 `SHELL` 배열에 캐시할 파일 목록이 있습니다. **새 파일을 추가하면 이 배열에도 넣어야** 오프라인에서 동작합니다(`build.js`만 예외).
+
+### 빌드 번호
+
+화면에는 `v1.4.2 (20)`처럼 버전 뒤에 빌드 번호가 붙습니다. `build.js`는 `.githooks/pre-commit`이 커밋할 때마다 만들므로 **손으로 고치지 않습니다.** 새로 클론한 곳에서는 한 번 `git config core.hooksPath .githooks`를 실행해야 합니다. `build.js`는 `sw.js`에서 캐시하지 않습니다. 배경은 [결정 0008](docs/decisions/0008-build-number-by-git-hook.md).
 
 ## 커밋 규약
 
