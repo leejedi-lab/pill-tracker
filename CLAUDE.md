@@ -59,9 +59,9 @@
 
 코드를 고치고 push하기 전에 **세 값을 함께 올립니다.** 하나라도 빠지면 이미 설치한 아이폰에 새 버전이 반영되지 않습니다.
 
-1. `sw.js` — `CACHE_VERSION` (현재 `pill-tracker-v14`)
-2. `app.js` — `APP_VERSION` (현재 `1.4.2`)
-3. `app.js` — `BUILD_DATE` (현재 `2026-12-08`)
+1. `sw.js` — `CACHE_VERSION` (현재 `pill-tracker-v15`)
+2. `app.js` — `APP_VERSION` (현재 `1.4.3`)
+3. `app.js` — `BUILD_DATE` (현재 `2026-12-11`)
 
 버전은 앱 모든 화면 하단에 표시되므로, 기기에서 반영 여부를 눈으로 확인할 수 있습니다.
 

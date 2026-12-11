@@ -17,8 +17,8 @@ const SLOT_IDS = SLOTS.map(s => s.id);
 
 /* 앱 버전 / 배포일 — 새로 배포할 때마다 함께 갱신하세요.
    (sw.js의 CACHE_VERSION도 같이 올려야 기기에 새 버전이 반영됩니다.) */
-const APP_VERSION = '1.4.2';
-const BUILD_DATE = '2026-12-08';
+const APP_VERSION = '1.4.3';
+const BUILD_DATE = '2026-12-11';
 // 빌드 번호는 build.js가 정한다(손으로 고치지 않는다). 읽지 못하면 버전만 보인다.
 const VERSION_LABEL = Number.isInteger(window.BUILD_NUMBER)
   ? `${APP_VERSION} (${window.BUILD_NUMBER})` : APP_VERSION;
@@ -425,7 +425,7 @@ function renderMeds() {
     let actions = '';
     if (status === 'active') {
       actions = `
-        <button class="pill primary" data-action="refill" data-med="${m.id}">재고 추가</button>
+        <button class="pill primary" data-action="refill" data-med="${m.id}">재고 조정</button>
         <button class="pill" data-action="edit" data-med="${m.id}">수정</button>
         <button class="pill" data-action="set-active" data-med="${m.id}" data-val="0">비활성화</button>
         <button class="pill danger" data-action="delete" data-med="${m.id}">삭제</button>`;
@@ -658,23 +658,57 @@ function openMedForm(med, draft) {
     </div>`;
 }
 
-function openRefillModal(med) {
-  ui.modal = { kind: 'refill', medId: med.id };
+/* 재고 조정 창: "추가"와 "줄이기"를 골라 수량만큼 늘리거나 줄인다. 0 아래로는 내려가지 않는다. */
+const REFILL_DEFAULT = { add: 30, sub: 1 };
+
+function refillResult(med, mode, amt) {
+  return mode === 'sub' ? Math.max(0, med.stock - amt) : med.stock + amt;
+}
+
+function refillPreview(med, mode, amt) {
+  return `조정 후 <span class="num">${refillResult(med, mode, amt)}</span>${esc(med.unit)}`;
+}
+
+function openRefillModal(med, mode = 'add', value) {
+  if (mode !== 'sub') mode = 'add';
+  const amt = value != null ? toInt(value, 0, 10000000, REFILL_DEFAULT[mode]) : REFILL_DEFAULT[mode];
+  ui.modal = { kind: 'refill', medId: med.id, mode, value: amt };
   saveUi();
   modalRoot.innerHTML = `
     <div class="modal-overlay" data-action="modal-dismiss">
       <div class="modal-sheet">
-        <h2>재고 추가 — ${esc(med.name)}</h2>
+        <h2>재고 조정 — ${esc(med.name)}</h2>
         <div class="field">
-          <label for="f-refill">추가할 수량 (현재 ${med.stock}${esc(med.unit)})</label>
-          <input type="number" class="num" id="f-refill" value="30" min="1" inputmode="numeric">
+          <div class="slot-picker">
+            <button type="button" class="slot-opt${mode === 'add' ? ' on' : ''}"
+                    data-action="refill-mode" data-mode="add" data-med="${med.id}">추가</button>
+            <button type="button" class="slot-opt${mode === 'sub' ? ' on' : ''}"
+                    data-action="refill-mode" data-mode="sub" data-med="${med.id}">줄이기</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="f-refill">${mode === 'sub' ? '줄일' : '추가할'} 수량 (현재 <span class="num">${med.stock}</span>${esc(med.unit)})</label>
+          <input type="number" class="num" id="f-refill" value="${amt}" min="1"${mode === 'sub' ? ` max="${med.stock}"` : ''} inputmode="numeric">
+          <p class="detail-hint" id="refill-preview">${refillPreview(med, mode, amt)}</p>
         </div>
         <div class="modal-btns">
           <button class="btn-cancel" data-action="modal-close">취소</button>
-          <button class="btn-save" data-action="refill-save" data-med="${med.id}">추가</button>
+          <button class="btn-save" data-action="refill-save" data-med="${med.id}">${mode === 'sub' ? '줄이기' : '추가'}</button>
         </div>
       </div>
     </div>`;
+}
+
+/* 수량을 입력할 때마다 "조정 후" 줄을 고치고, 새로고침 대비로 입력값을 저장한다. */
+function refillInput() {
+  const med = state.meds.find(m => m.id === ui.modal.medId);
+  const input = document.getElementById('f-refill');
+  if (!med || !input) return;
+  const amt = Math.max(0, parseInt(input.value, 10) || 0);
+  const pv = document.getElementById('refill-preview');
+  if (pv) pv.innerHTML = refillPreview(med, ui.modal.mode, amt);
+  ui.modal.value = amt;
+  saveUi();
 }
 
 function closeModal() {
@@ -1413,10 +1447,17 @@ document.addEventListener('click', (e) => {
     case 'refill':
       openRefillModal(state.meds.find(m => m.id === el.dataset.med));
       break;
+    case 'refill-mode': {
+      const med = state.meds.find(m => m.id === el.dataset.med);
+      if (med && ui.modal && ui.modal.mode !== el.dataset.mode) openRefillModal(med, el.dataset.mode);
+      break;
+    }
     case 'refill-save': {
       const med = state.meds.find(m => m.id === el.dataset.med);
+      if (!med) { closeModal(); render(); break; }
+      const mode = ui.modal && ui.modal.mode === 'sub' ? 'sub' : 'add';
       const amt = Math.max(0, parseInt(document.getElementById('f-refill').value, 10) || 0);
-      med.stock += amt;
+      med.stock = refillResult(med, mode, amt);
       saveState();
       closeModal();
       render();
@@ -1488,6 +1529,7 @@ document.addEventListener('click', (e) => {
 // 모달 안에서 타이핑할 때마다 임시 저장
 function onModalInput(e) {
   if (ui.modal && ui.modal.kind === 'rx') rxInput(e);
+  else if (ui.modal && ui.modal.kind === 'refill') refillInput();
   else captureMedDraft();
 }
 modalRoot.addEventListener('input', onModalInput);
@@ -1578,7 +1620,7 @@ if (ui.modal) {
     restoreRxModal(ui.modal);
   } else if (ui.modal.kind === 'refill') {
     const med = state.meds.find(m => m.id === ui.modal.medId);
-    if (med) openRefillModal(med);
+    if (med) openRefillModal(med, ui.modal.mode, ui.modal.value);
     else { ui.modal = null; saveUi(); }
   }
 }
