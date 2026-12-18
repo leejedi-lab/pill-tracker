@@ -17,8 +17,8 @@ const SLOT_IDS = SLOTS.map(s => s.id);
 
 /* 앱 버전 / 배포일 — 새로 배포할 때마다 함께 갱신하세요.
    (sw.js의 CACHE_VERSION도 같이 올려야 기기에 새 버전이 반영됩니다.) */
-const APP_VERSION = '1.4.3';
-const BUILD_DATE = '2026-12-11';
+const APP_VERSION = '1.4.4';
+const BUILD_DATE = '2026-12-18';
 // 빌드 번호는 build.js가 정한다(손으로 고치지 않는다). 읽지 못하면 버전만 보인다.
 const VERSION_LABEL = Number.isInteger(window.BUILD_NUMBER)
   ? `${APP_VERSION} (${window.BUILD_NUMBER})` : APP_VERSION;
@@ -401,7 +401,8 @@ function renderMeds() {
   headerSub.className = 'header-sub';
   headerSub.textContent = `${state.meds.length}개 등록됨`;
 
-  let html = '';
+  // 복용 중인 약과 쉬는 약(비활성·기간 만료)을 나눠 그린다
+  let html = '', restHtml = '', restCount = 0;
   for (const m of state.meds) {
     const left = daysLeft(m);
     const low = isLow(m);
@@ -441,7 +442,7 @@ function renderMeds() {
         <button class="pill danger" data-action="delete" data-med="${m.id}">삭제</button>`;
     }
 
-    html += `
+    const item = `
       <div class="med-item${open ? ' open' : ''}${status !== 'active' ? ' inactive' : ''}">
         <button class="med-row" data-action="med-expand" data-med="${m.id}" aria-expanded="${open}">
           <span class="med-line">
@@ -463,11 +464,18 @@ function renderMeds() {
             <div class="med-actions">${actions}</div>
           </div>` : ''}
       </div>`;
+    if (status === 'active') html += item;
+    else { restHtml += item; restCount++; }
   }
 
   html = state.meds.length === 0
     ? `<div class="empty-state">복용 중인 약을 등록해 보세요.</div>`
-    : `<div class="med-list">${html}</div>`;
+    : (html ? `<div class="med-list">${html}</div>` : '')
+      + (restCount
+        ? `<div class="med-list rest">
+             <div class="med-group-head">지금 먹지 않는 약 <span class="num">${restCount}</span></div>
+             ${restHtml}
+           </div>` : '');
 
   view.innerHTML =
       `<div class="add-btns">
