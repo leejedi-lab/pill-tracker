@@ -17,8 +17,8 @@ const SLOT_IDS = SLOTS.map(s => s.id);
 
 /* 앱 버전 / 배포일 — 새로 배포할 때마다 함께 갱신하세요.
    (sw.js의 CACHE_VERSION도 같이 올려야 기기에 새 버전이 반영됩니다.) */
-const APP_VERSION = '1.4.4';
-const BUILD_DATE = '2026-12-18';
+const APP_VERSION = '1.4.5';
+const BUILD_DATE = '2026-12-26';
 // 빌드 번호는 build.js가 정한다(손으로 고치지 않는다). 읽지 못하면 버전만 보인다.
 const VERSION_LABEL = Number.isInteger(window.BUILD_NUMBER)
   ? `${APP_VERSION} (${window.BUILD_NUMBER})` : APP_VERSION;
@@ -199,8 +199,20 @@ function daysLeft(med) {
   if (use <= 0) return Infinity;
   return Math.floor(med.stock / use);
 }
+/* 종료일까지 앞으로 먹을 수량(오늘 이미 체크한 만큼은 뺀다). 종료일이 없으면 Infinity */
+function remainingNeed(med) {
+  if (!med.endDate) return Infinity;
+  const today = dateKey(new Date());
+  const start = med.created && med.created > today ? med.created : today;
+  const dayNo = k => { const [y, m, d] = k.split('-').map(Number); return Date.UTC(y, m - 1, d) / 86400000; };
+  const days = Math.max(0, dayNo(med.endDate) - dayNo(start) + 1);
+  const dayLog = state.log[today] || {};
+  const taken = start === today ? med.slots.filter(s => dayLog[`${med.id}|${s}`]).length : 0;
+  return Math.max(0, days * med.slots.length - taken) * med.dose;
+}
+/* 재고 부족: 남은 일수가 기준 이하이고, 종료일이 있으면 그날까지 먹을 양에도 모자랄 때 */
 function isLow(med) {
-  return daysLeft(med) <= (med.lowDays ?? 3);
+  return daysLeft(med) <= (med.lowDays ?? 3) && med.stock < remainingNeed(med);
 }
 
 /* 약의 현재 상태: 'active'(복용 중) | 'paused'(수동 비활성) | 'ended'(기간 만료) */
@@ -268,6 +280,8 @@ const headerTitle = document.getElementById('header-title');
 const headerSub = document.getElementById('header-sub');
 
 function render() {
+  // 다시 그리면 삭제 버튼이 처음 모양으로 돌아가므로, 삭제 대기도 함께 푼다
+  if (deleteArm) { clearTimeout(deleteArm.timer); deleteArm = null; }
   document.querySelectorAll('.tab-btn').forEach(b =>
     b.classList.toggle('active', b.dataset.tab === currentTab));
   if (currentTab === 'today') renderToday();
@@ -283,6 +297,7 @@ function render() {
 const CHECK_SVG = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5l3 3 6-7"/></svg>';
 const CHEV_L = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg>';
 const CHEV_R = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg>';
+const CHEV_D = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6l5 5 5-5"/></svg>';
 const PLUS_SVG = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M8 2.5v11M2.5 8h11"/></svg>';
 const CAMERA_SVG = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5a1.5 1.5 0 0 1 1.5-1.5h1.6l1.2-1.8h4.4l1.2 1.8H14a1.5 1.5 0 0 1 1.5 1.5v6.5a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5z"/><circle cx="9" cy="9.6" r="2.6"/></svg>';
 
@@ -295,16 +310,19 @@ function tlSection(o) {
         <span class="tl-down${o.downDone ? ' d' : ''}"></span>
       </div>
       <div class="tl-main">
-        <div class="tl-head"><span class="tl-label">${o.label}</span>${o.right ? `<span class="tl-right">${o.right}</span>` : ''}</div>
+        ${o.foldSlot
+          ? `<button class="tl-head fold" data-action="fold-slot" data-slot="${o.foldSlot}" aria-expanded="${o.open}">
+               <span class="tl-label">${o.label}</span><span class="tl-right">${o.right}${CHEV_D}</span></button>`
+          : `<div class="tl-head"><span class="tl-label">${o.label}</span>${o.right ? `<span class="tl-right">${o.right}</span>` : ''}</div>`}
         ${o.rows}
       </div>
     </section>`;
 }
 
-function doseRowHtml(m, slotId, done) {
+function doseRowHtml(m, slotId, done, dk) {
   const low = isLow(m);
   return `
-    <button class="tl-row${done ? ' done' : ''}" data-action="toggle" data-med="${m.id}" data-slot="${slotId}">
+    <button class="tl-row${done ? ' done' : ''}" data-action="toggle" data-med="${m.id}" data-slot="${slotId}" data-date="${dk}">
       <span class="tl-info">
         <span class="tl-name">${esc(m.name)}</span>
         ${m.note ? `<span class="tl-note">${esc(m.note)}</span>` : ''}
@@ -315,6 +333,10 @@ function doseRowHtml(m, slotId, done) {
 }
 
 /* ── 렌더링: 오늘 탭 ───────────────── */
+// 다 먹은 시간대는 접는다. 여기 든 시간대만 펴 둔다.
+// 방금 체크한 시간대도 넣는다 — 누르자마자 접히면 다음 약이 손가락 밑으로 올라와 잘못 눌린다.
+const openSlots = new Set();
+
 function renderToday() {
   const now = new Date();
   headerTitle.textContent = '오늘';
@@ -352,8 +374,8 @@ function renderToday() {
     }
   }
 
-  // 진행 카드: 복용 1회마다 한 칸, 재고 부족 약은 알약으로
-  const lowMeds = todayMeds.filter(isLow);
+  // 진행 카드: 복용 1회마다 한 칸. 재고 부족은 카드 아래 한 줄(적게 남은 약부터)
+  const lowMeds = todayMeds.filter(isLow).sort((a, b) => daysLeft(a) - daysLeft(b));
   const bar = Array.from({ length: expected }, (_, i) => `<i${i < taken ? ' class="on"' : ''}></i>`).join('');
   const prog = `
     <div class="prog">
@@ -363,11 +385,11 @@ function renderToday() {
           <span class="num prog-of">/ ${expected}</span>
           <span class="prog-unit">${taken === expected ? '모두 복용 완료' : '회 복용'}</span>
         </div>
-        <div class="prog-low">${lowMeds.map(m =>
-          `<span class="prog-pill">${esc(m.name)} ${daysLeft(m)}일치 남음</span>`).join('')}</div>
       </div>
       <div class="prog-bar" style="grid-template-columns:repeat(${expected},minmax(0,1fr))">${bar}</div>
-    </div>`;
+    </div>
+    ${lowMeds.length ? `<div class="low-line"><b>재고 부족 <span class="num">${lowMeds.length}</span></b><span class="low-names">${
+      lowMeds.map(m => `${esc(m.name)} ${daysLeft(m)}일치`).join(', ')}</span></div>` : ''}`;
 
   // 시간선: 시간대마다 마디 하나
   const groups = SLOTS
@@ -378,11 +400,14 @@ function renderToday() {
   const tl = groups.map((g, i) => {
     const done = doneOf(g);
     const next = i === nextIdx;
+    const open = !done || openSlots.has(g.slot.id);
     return tlSection({
+      foldSlot: done ? g.slot.id : null,
+      open,
       kind: done ? 'done' : next ? 'next' : 'later',
       label: g.slot.label,
-      right: done ? '모두 복용' : next ? '다음 차례' : '',
-      rows: g.meds.map(m => doseRowHtml(m, g.slot.id, !!dayLog[`${m.id}|${g.slot.id}`])).join(''),
+      right: done ? `${g.meds.length}개 모두 복용` : next ? '다음 차례' : '',
+      rows: open ? g.meds.map(m => doseRowHtml(m, g.slot.id, !!dayLog[`${m.id}|${g.slot.id}`], tk)).join('') : '',
       first: i === 0,
       last: i === groups.length - 1,
       upDone: i > 0 && doneOf(groups[i - 1]),
@@ -596,13 +621,15 @@ function openMedForm(med, draft) {
   ui.modal = { kind: 'med', medId: isEdit ? med.id : null, draft: { ...m } };
   saveUi();
 
+  // 바깥을 눌러도 닫지 않는다(입력한 내용이 사라지지 않게). 닫기는 취소 버튼으로만
   modalRoot.innerHTML = `
-    <div class="modal-overlay" data-action="modal-dismiss">
-      <div class="modal-sheet">
+    <div class="modal-overlay">
+      <div class="modal-sheet pinned">
         <h2>${isEdit ? '약 정보 수정' : '새 약 추가'}</h2>
         <div class="field">
           <label for="f-name">약 이름</label>
           <input type="text" id="f-name" value="${esc(m.name)}" placeholder="예: 혈압약, 오메가3">
+          <div class="slot-hint" id="name-hint" role="alert"></div>
         </div>
         <div class="field">
           <label>복용 시간 (해당하는 시간 모두 선택)</label>
@@ -731,6 +758,7 @@ function captureMedDraft() {
   if (!ui.modal || ui.modal.kind !== 'med') return;
   const get = id => document.getElementById(id);
   if (!get('f-name')) return;
+  if (get('f-name').value.trim()) get('name-hint').textContent = '';
   const fixed = modalRoot.querySelector('.period-opt.on[data-mode="fixed"]');
   const endInput = get('f-enddate');
   ui.modal.draft = {
@@ -758,7 +786,11 @@ function saveMedForm(medId) {
   const endDate = (fixed && endInput && endInput.value) ? endInput.value : null;
   const note = document.getElementById('f-note').value.slice(0, 500);
 
-  if (!name) { document.getElementById('f-name').focus(); return; }
+  if (!name) {
+    document.getElementById('name-hint').textContent = '약 이름을 입력해 주세요.';
+    document.getElementById('f-name').focus();
+    return;
+  }
 
   if (medId) {
     const med = state.meds.find(m => m.id === medId);
@@ -1288,9 +1320,13 @@ function parseFirebaseConfig(text) {
   return config;
 }
 
-function openSyncModal() {
+function openSyncModal(draft) {
+  // 설정값을 복사하러 다른 앱에 다녀와도 남도록 입력 내용을 저장한다(새로고침 대비)
+  const text = (k, n) => (draft && typeof draft[k] === 'string' ? draft[k].slice(0, n) : '');
+  ui.modal = { kind: 'sync', config: text('config', 5000), code: text('code', 100) };
+  saveUi();
   modalRoot.innerHTML = `
-    <div class="modal-overlay" data-action="modal-dismiss">
+    <div class="modal-overlay">
       <div class="modal-sheet">
         <h2>클라우드 동기화 설정</h2>
         <div class="desc" style="margin-bottom:16px">
@@ -1299,11 +1335,11 @@ function openSyncModal() {
         </div>
         <div class="field">
           <label for="f-fbconfig">Firebase 설정</label>
-          <textarea id="f-fbconfig" rows="6" placeholder='{ "apiKey": "...", "authDomain": "...", "projectId": "...", "appId": "..." }'></textarea>
+          <textarea id="f-fbconfig" rows="6" placeholder='{ "apiKey": "...", "authDomain": "...", "projectId": "...", "appId": "..." }'>${esc(ui.modal.config)}</textarea>
         </div>
         <div class="field">
           <label for="f-synccode">다른 기기에서 쓰던 동기화 코드가 있나요? (없으면 비워두세요)</label>
-          <input type="text" id="f-synccode" placeholder="기존 코드 입력 (선택)">
+          <input type="text" id="f-synccode" value="${esc(ui.modal.code)}" placeholder="기존 코드 입력 (선택)">
         </div>
         <div class="modal-btns">
           <button class="btn-cancel" data-action="modal-close">취소</button>
@@ -1394,7 +1430,18 @@ document.addEventListener('click', (e) => {
 
   switch (action) {
     case 'toggle':
+      // 화면을 그린 뒤 날짜가 바뀌었으면 기록하지 않고 새 날짜 화면부터 보여 준다
+      if (el.dataset.date !== dateKey(new Date())) {
+        refreshIfNewDay();
+        alert('날짜가 바뀌어 오늘 화면을 새로 열었어요. 어제 먹은 약은 기록 탭에서 체크해 주세요.');
+        break;
+      }
+      openSlots.add(el.dataset.slot);
       toggleDose(el.dataset.med, el.dataset.slot);
+      break;
+    case 'fold-slot':
+      if (!openSlots.delete(el.dataset.slot)) openSlots.add(el.dataset.slot);
+      render();
       break;
     case 'toggle-history':
       toggleDose(el.dataset.med, el.dataset.slot, selectedDate);
@@ -1538,7 +1585,11 @@ document.addEventListener('click', (e) => {
 function onModalInput(e) {
   if (ui.modal && ui.modal.kind === 'rx') rxInput(e);
   else if (ui.modal && ui.modal.kind === 'refill') refillInput();
-  else captureMedDraft();
+  else if (ui.modal && ui.modal.kind === 'sync') {
+    ui.modal.config = document.getElementById('f-fbconfig').value;
+    ui.modal.code = document.getElementById('f-synccode').value;
+    saveUi();
+  } else captureMedDraft();
 }
 modalRoot.addEventListener('input', onModalInput);
 modalRoot.addEventListener('change', onModalInput);
@@ -1547,6 +1598,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     // 탭을 바꾸면 맨 위부터 보여 준다(앞 탭에서 내린 만큼 내려가 있지 않게)
     if (btn.dataset.tab !== currentTab) window.scrollTo(0, 0);
+    if (btn.dataset.tab !== currentTab) openSlots.clear();
     currentTab = btn.dataset.tab;
     ui.tab = currentTab;
     saveUi();
@@ -1560,13 +1612,18 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
 
 /* ── 자정 넘김 대응: 앱이 떠 있는 채로 날짜가 바뀌면 갱신 ── */
 let lastDay = dateKey(new Date());
-setInterval(() => {
+function refreshIfNewDay() {
   const nowDay = dateKey(new Date());
-  if (nowDay !== lastDay) {
-    lastDay = nowDay;
-    render();
-  }
-}, 60 * 1000);
+  if (nowDay === lastDay) return;
+  lastDay = nowDay;
+  openSlots.clear();
+  render();
+}
+setInterval(refreshIfNewDay, 60 * 1000);
+// 다른 앱에 갔다 돌아오면 1분을 기다리지 않고 바로 확인한다
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') refreshIfNewDay();
+});
 
 /* ── 서비스 워커 등록 (https/localhost에서만) ── */
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
@@ -1626,6 +1683,8 @@ if (ui.modal) {
     }
   } else if (ui.modal.kind === 'rx') {
     restoreRxModal(ui.modal);
+  } else if (ui.modal.kind === 'sync') {
+    openSyncModal(ui.modal);
   } else if (ui.modal.kind === 'refill') {
     const med = state.meds.find(m => m.id === ui.modal.medId);
     if (med) openRefillModal(med, ui.modal.mode, ui.modal.value);
