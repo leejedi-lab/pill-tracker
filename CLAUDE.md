@@ -30,6 +30,9 @@
 
 - `pill-tracker-ui`(sessionStorage)는 iOS가 앱 전환 후 웹앱을 다시 로드해도 입력이 날아가지 않게 하는 장치입니다. 없애지 마세요.
 
+- 날짜별 복용 대상은 `slotsOn(med, 날짜)`로만 판단합니다. `med.slots`·`active`·`endDate`를 바꾸면 반드시 `replan(med)`을 부르세요. 빠뜨리면 달력에 반영되지 않습니다.
+- 삭제한 약도 `state.meds`에 남습니다(`deleted: true`). 기록 탭 말고는 `liveMeds()`를 쓰세요.
+
 ### 렌더링·이벤트 패턴
 
 - 상태가 바뀌면 `render()`가 현재 탭 전체를 문자열 HTML로 다시 그립니다. 가상 DOM·부분 갱신 없음. 새 UI를 붙일 때도 이 방식을 따르세요.
@@ -59,8 +62,8 @@
 
 코드를 고치고 push하기 전에 **세 값을 함께 올립니다.** 하나라도 빠지면 이미 설치한 아이폰에 새 버전이 반영되지 않습니다.
 
-1. `sw.js` — `CACHE_VERSION` (현재 `pill-tracker-v17`)
-2. `app.js` — `APP_VERSION` (현재 `1.4.5`)
+1. `sw.js` — `CACHE_VERSION` (현재 `pill-tracker-v18`)
+2. `app.js` — `APP_VERSION` (현재 `1.5.0`)
 3. `app.js` — `BUILD_DATE` (현재 `2026-12-26`)
 
 버전은 앱 모든 화면 하단에 표시되므로, 기기에서 반영 여부를 눈으로 확인할 수 있습니다.

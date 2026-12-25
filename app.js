@@ -17,16 +17,20 @@ const SLOT_IDS = SLOTS.map(s => s.id);
 
 /* 앱 버전 / 배포일 — 새로 배포할 때마다 함께 갱신하세요.
    (sw.js의 CACHE_VERSION도 같이 올려야 기기에 새 버전이 반영됩니다.) */
-const APP_VERSION = '1.4.5';
+const APP_VERSION = '1.5.0';
 const BUILD_DATE = '2026-12-26';
 // 빌드 번호는 build.js가 정한다(손으로 고치지 않는다). 읽지 못하면 버전만 보인다.
 const VERSION_LABEL = Number.isInteger(window.BUILD_NUMBER)
   ? `${APP_VERSION} (${window.BUILD_NUMBER})` : APP_VERSION;
 
 /* ── 상태 ─────────────────────────── */
-// state.meds: [{ id, name, dose, unit, slots:[], stock, lowDays, endDate, note, active, created }]
+// state.meds: [{ id, name, dose, unit, slots:[], stock, lowDays, endDate, note, active, created, periods, deleted }]
 //   note: 주의점(500자까지). slots가 비면 '필요할 때' 약 — 오늘 탭에는 뜨지 않는다.
 // state.log:  { 'YYYY-MM-DD': { 'medId|slotId': timestamp } }
+// med.periods: [{ from, to|null, slots }] 언제 어느 시간에 먹었는지. 날짜별 대상 판단은 여기만 본다.
+//   slots·active·endDate를 바꾸면 반드시 replan(med)을 부른다. 지난 구간은 그대로 남는다.
+// med.deleted: 삭제한 약. 지난 기록을 보여 주려고 남겨 두며, 그 밖의 화면에서는 liveMeds()로 거른다.
+// state.used: { 'YYYY-MM-DD': { 'medId|slotId': 체크할 때 재고에서 실제로 뺀 수량 } }
 let state = loadState();
 
 /* UI 상태(보던 탭, 입력 중이던 모달)를 sessionStorage에 보존.
@@ -53,7 +57,7 @@ function loadState() {
       if (norm) return norm;
     }
   } catch (e) { /* 손상된 데이터는 초기화 */ }
-  return { meds: [], log: {} };
+  return { meds: [], log: {}, used: {} };
 }
 
 /* ── 동기화 설정 ───────────────────────
@@ -169,7 +173,16 @@ function normalizeMed(m) {
     endDate: (typeof m.endDate === 'string' && DATE_RE.test(m.endDate)) ? m.endDate : null,
     active: m.active !== false,
     created: (typeof m.created === 'string' && DATE_RE.test(m.created)) ? m.created : null,
+    periods: Array.isArray(m.periods) ? m.periods.map(normalizePeriod).filter(Boolean) : null,
+    deleted: m.deleted === true,
   };
+}
+function normalizePeriod(p) {
+  const isDate = v => typeof v === 'string' && DATE_RE.test(v);
+  if (!p || typeof p !== 'object' || !isDate(p.from) || !Array.isArray(p.slots)) return null;
+  if (p.to != null && (!isDate(p.to) || p.to < p.from)) return null;
+  const slots = SLOT_IDS.filter(s => p.slots.includes(s));
+  return slots.length ? { from: p.from, to: p.to ?? null, slots } : null;
 }
 // 형식이 맞지 않으면 null (호출 측에서 거부/초기화 처리)
 function normalizeState(data) {
@@ -189,7 +202,89 @@ function normalizeState(data) {
       if (Object.keys(clean).length) log[dk] = clean;
     }
   }
-  return { meds, log };
+  const used = {};
+  if (data.used && typeof data.used === 'object') {
+    for (const dk of Object.keys(log)) {
+      const day = data.used[dk];
+      if (!day || typeof day !== 'object') continue;
+      const clean = {};
+      for (const k of Object.keys(log[dk])) {
+        if (Number.isFinite(day[k])) clean[k] = toInt(day[k], 0, 10000000, 0);
+      }
+      if (Object.keys(clean).length) used[dk] = clean;
+    }
+  }
+  // 복용 구간이 없던 예전 데이터(1.4.x 이하, 옛 백업)는 지금 설정으로 구간을 만든다
+  for (const m of meds) if (!m.periods) m.periods = firstPeriods(m, log);
+  return { meds, log, used };
+}
+
+/* ── 복용 구간 ─────────────────────── */
+function takenSlots(med, dk, log) {
+  return SLOT_IDS.filter(s => log[dk] && log[dk][`${med.id}|${s}`]);
+}
+/* 새 약, 또는 구간 기록이 없던 예전 약의 첫 구간.
+   비활성인 약은 언제 껐는지 알 수 없어 마지막으로 체크한 날까지 먹은 것으로 본다. */
+function firstPeriods(med, log) {
+  const slots = SLOT_IDS.filter(s => med.slots.includes(s));
+  const from = med.created || '0000-00-00';
+  let to = med.endDate;
+  if (med.active === false) {
+    const last = Object.keys(log).filter(dk => takenSlots(med, dk, log).length).sort().pop();
+    if (!last) return [];
+    if (!to || last < to) to = last;
+  }
+  if (!slots.length || (to && to < from)) return [];
+  const periods = [{ from, to, slots }];
+  return med.active === false ? planFromToday({ ...med, periods }, log) : periods;
+}
+/* 어제까지의 구간은 두고, 오늘부터는 약의 지금 설정(slots·active·endDate·deleted)으로 다시 만든다.
+   오늘 이미 체크한 시간은 설정에서 빠져도 오늘까지는 남긴다. */
+function planFromToday(med, log, oldEnd) {
+  const today = dateKey(new Date());
+  const yesterday = shiftDate(today, -1);
+  const end = med.endDate;
+  let out = med.periods.filter(p => p.from < today)
+    .map(p => ({ ...p, to: !p.to || p.to > yesterday ? yesterday : p.to }));
+  if (end && end < today) {
+    // 종료일을 지난 날짜로 고친 경우: 뒤로 미뤘으면 늘리고, 당겼으면 그 뒤는 체크한 것만 남긴다
+    const last = out[out.length - 1];
+    if (oldEnd && oldEnd < end && last && last.to === oldEnd) last.to = end;
+    out = out.filter(p => p.from <= end).map(p => ({ ...p, to: p.to > end ? end : p.to }));
+    for (const dk of Object.keys(log).sort()) {
+      const slots = takenSlots(med, dk, log);
+      if (dk > end && dk < today && slots.length) out.push({ from: dk, to: dk, slots });
+    }
+  }
+  const start = med.created && med.created > today ? med.created : today;
+  const on = !med.deleted && med.active !== false && (!end || end >= start);
+  const plan = on ? SLOT_IDS.filter(s => med.slots.includes(s)) : [];
+  const planToday = start === today ? plan : [];
+  const taken = takenSlots(med, today, log);
+  let from = start;
+  if (taken.some(s => !planToday.includes(s))) {
+    out.push({ from: today, to: today, slots: SLOT_IDS.filter(s => planToday.includes(s) || taken.includes(s)) });
+    if (start === today) from = shiftDate(today, 1);
+  }
+  if (plan.length && (!end || end >= from)) out.push({ from, to: end, slots: plan });
+  // 이어지는 같은 구간은 합친다
+  return out.reduce((acc, p) => {
+    const prev = acc[acc.length - 1];
+    if (prev && prev.to && shiftDate(prev.to, 1) === p.from && prev.slots.join() === p.slots.join()) prev.to = p.to;
+    else acc.push(p);
+    return acc;
+  }, []);
+}
+function replan(med, oldEnd) {
+  med.periods = planFromToday(med, state.log, oldEnd);
+}
+/* 그날 먹기로 한 시간들. 대상이 아닌 날이면 빈 배열 */
+function slotsOn(med, dk) {
+  const p = med.periods.find(p => p.from <= dk && (!p.to || dk <= p.to));
+  return p ? p.slots : [];
+}
+function liveMeds() {
+  return state.meds.filter(m => !m.deleted);
 }
 function dailyUse(med) {
   return med.dose * med.slots.length;
@@ -222,17 +317,6 @@ function medStatus(med) {
   return 'active';
 }
 
-/* 특정 날짜(dk)에 이 약이 복용 대상인지 — 오늘 목록·기록·달력 계산에 사용.
-   - 등록일 이전이거나 종료일 이후면 대상 아님
-   - 오늘/미래 날짜는 수동 비활성(active=false)이면 제외 (과거 기록은 그대로 유지) */
-function isExpectedOn(med, dk) {
-  if (!med.slots || med.slots.length === 0) return false;
-  if ((med.created || '0000-00-00') > dk) return false;
-  if (med.endDate && dk > med.endDate) return false;
-  if (dk >= dateKey(new Date()) && med.active === false) return false;
-  return true;
-}
-
 /* ── 복용 체크 토글 ──────────────────
    dk 생략 시 오늘. 기록 탭에서 지난 날짜를 dk로 넘기면 소급 기록.
    소급 기록도 재고를 동일하게 차감/복구한다(그날 실제로 약을 먹었으면
@@ -244,11 +328,17 @@ function toggleDose(medId, slotId, dk) {
   if (!state.log[dk]) state.log[dk] = {};
   const k = `${medId}|${slotId}`;
   if (state.log[dk][k]) {
+    // 체크 해제 → 체크할 때 실제로 뺀 만큼만 복구 (뺀 수량을 저장하지 않던 예전 기록은 1회 복용량)
+    const day = state.used[dk] || {};
+    med.stock += day[k] ?? med.dose;
+    delete day[k];
     delete state.log[dk][k];
-    med.stock += med.dose;            // 체크 해제 → 재고 복구
+    if (dk === dateKey(new Date())) replan(med); // 지금 설정에 없는 시간이면 오늘에서 뺀다
   } else {
     state.log[dk][k] = Date.now();
-    med.stock = Math.max(0, med.stock - med.dose);  // 체크 → 재고 차감
+    const amount = Math.min(med.stock, med.dose);   // 체크 → 재고 차감
+    med.stock -= amount;
+    (state.used[dk] = state.used[dk] || {})[k] = amount;
   }
   saveState();
   render();
@@ -257,11 +347,10 @@ function toggleDose(medId, slotId, dk) {
 /* ── 날짜별 복용 현황 ──────────────── */
 function dayStatus(dk) {
   const todayK = dateKey(new Date());
-  const meds = state.meds.filter(m => isExpectedOn(m, dk));
   let expected = 0, taken = 0;
   const dayLog = state.log[dk] || {};
-  for (const m of meds) {
-    for (const s of m.slots) {
+  for (const m of state.meds) {
+    for (const s of slotsOn(m, dk)) {
       expected++;
       if (dayLog[`${m.id}|${s}`]) taken++;
     }
@@ -343,7 +432,7 @@ function renderToday() {
   headerSub.className = 'header-sub';
   headerSub.textContent = `${now.getMonth() + 1}월 ${now.getDate()}일 ${WEEKDAYS[now.getDay()]}요일`;
 
-  if (state.meds.length === 0) {
+  if (liveMeds().length === 0) {
     view.innerHTML = `
       <div class="empty-state">
         아직 등록된 약이 없습니다.<br>
@@ -356,7 +445,7 @@ function renderToday() {
   const dayLog = state.log[tk] || {};
 
   // 오늘 복용 대상(활성 + 기간 내) 약만 집계
-  const todayMeds = state.meds.filter(m => isExpectedOn(m, tk));
+  const todayMeds = liveMeds().filter(m => slotsOn(m, tk).length);
   if (todayMeds.length === 0) {
     view.innerHTML = `
       <div class="empty-state">
@@ -368,14 +457,14 @@ function renderToday() {
 
   let expected = 0, taken = 0;
   for (const m of todayMeds) {
-    for (const s of m.slots) {
+    for (const s of slotsOn(m, tk)) {
       expected++;
       if (dayLog[`${m.id}|${s}`]) taken++;
     }
   }
 
   // 진행 카드: 복용 1회마다 한 칸. 재고 부족은 카드 아래 한 줄(적게 남은 약부터)
-  const lowMeds = todayMeds.filter(isLow).sort((a, b) => daysLeft(a) - daysLeft(b));
+  const lowMeds = todayMeds.filter(m => medStatus(m) === 'active' && isLow(m)).sort((a, b) => daysLeft(a) - daysLeft(b));
   const bar = Array.from({ length: expected }, (_, i) => `<i${i < taken ? ' class="on"' : ''}></i>`).join('');
   const prog = `
     <div class="prog">
@@ -393,7 +482,7 @@ function renderToday() {
 
   // 시간선: 시간대마다 마디 하나
   const groups = SLOTS
-    .map(slot => ({ slot, meds: todayMeds.filter(m => m.slots.includes(slot.id)) }))
+    .map(slot => ({ slot, meds: todayMeds.filter(m => slotsOn(m, tk).includes(slot.id)) }))
     .filter(g => g.meds.length);
   const doneOf = g => g.meds.every(m => dayLog[`${m.id}|${g.slot.id}`]);
   const nextIdx = groups.findIndex(g => !doneOf(g));
@@ -424,11 +513,12 @@ let expandedMed = null; // 펼쳐 둔 약 id (한 번에 하나)
 function renderMeds() {
   headerTitle.textContent = '내 약';
   headerSub.className = 'header-sub';
-  headerSub.textContent = `${state.meds.length}개 등록됨`;
+  const meds = liveMeds();
+  headerSub.textContent = `${meds.length}개 등록됨`;
 
   // 복용 중인 약과 쉬는 약(비활성·기간 만료)을 나눠 그린다
   let html = '', restHtml = '', restCount = 0;
-  for (const m of state.meds) {
+  for (const m of meds) {
     const left = daysLeft(m);
     const low = isLow(m);
     const status = medStatus(m);
@@ -493,7 +583,7 @@ function renderMeds() {
     else { restHtml += item; restCount++; }
   }
 
-  html = state.meds.length === 0
+  html = meds.length === 0
     ? `<div class="empty-state">복용 중인 약을 등록해 보세요.</div>`
     : (html ? `<div class="med-list">${html}</div>` : '')
       + (restCount
@@ -526,14 +616,14 @@ function renderMeds() {
 /* ── 렌더링: 기록 탭 ───────────────── */
 function histRowHtml(m, slotId, took, past) {
   const missed = past && !took;
-  const attrs = past === null ? '' : ` data-action="toggle-history" data-med="${m.id}" data-slot="${slotId}"`;
+  const locked = past === null || m.deleted; // 앞날과 삭제한 약은 누를 수 없다
+  const attrs = locked ? '' : ` data-action="toggle-history" data-med="${m.id}" data-slot="${slotId}"`;
   const inner = `
-      <span class="tl-info"><span class="tl-name">${esc(m.name)}</span></span>
+      <span class="tl-info"><span class="tl-name">${esc(m.name)}</span>${m.deleted ? '<span class="tl-note">삭제한 약</span>' : ''}</span>
       ${past === null ? '<span class="tl-status">예정</span>' : missed ? '<span class="tl-status no">안 먹음</span>' : ''}
       <span class="tl-box${took ? ' on' : missed ? ' warn' : ''}">${took ? CHECK_SVG : ''}</span>`;
   const cls = `tl-row${missed ? ' bold' : ''}`;
-  // 앞날(past === null)은 누를 수 없다
-  return past === null ? `<div class="${cls}">${inner}</div>` : `<button class="${cls}"${attrs}>${inner}</button>`;
+  return locked ? `<div class="${cls}">${inner}</div>` : `<button class="${cls}"${attrs}>${inner}</button>`;
 }
 
 function renderHistory() {
@@ -564,7 +654,7 @@ function renderHistory() {
   }
 
   // 선택한 날짜 상세: 오늘 탭과 같은 시간선, 시간대별로 묶는다
-  const selMeds = state.meds.filter(m => isExpectedOn(m, selectedDate));
+  const selMeds = state.meds.filter(m => slotsOn(m, selectedDate).length);
   const selLog = state.log[selectedDate] || {};
   const isFuture = selectedDate > todayK;
   const isPast = selectedDate < todayK;
@@ -573,7 +663,7 @@ function renderHistory() {
     detail = `<div class="empty-state small">이 날짜의 기록이 없습니다.</div>`;
   } else {
     const groups = SLOTS
-      .map(slot => ({ slot, meds: selMeds.filter(m => m.slots.includes(slot.id)) }))
+      .map(slot => ({ slot, meds: selMeds.filter(m => slotsOn(m, selectedDate).includes(slot.id)) }))
       .filter(g => g.meds.length);
     detail = `<div class="tl">${groups.map((g, i) => {
       const allTaken = g.meds.every(m => selLog[`${m.id}|${g.slot.id}`]);
@@ -602,7 +692,7 @@ function renderHistory() {
     </div>
     <div class="day-detail">
       <h2>${sm}월 ${sd}일 ${wd}요일</h2>
-      ${selMeds.length && !isFuture ? `<p class="detail-hint">항목을 누르면 복용 여부를 바꿀 수 있어요.</p>` : ''}
+      ${selMeds.some(m => !m.deleted) && !isFuture ? `<p class="detail-hint">항목을 누르면 복용 여부를 바꿀 수 있어요.</p>` : ''}
       ${detail}
     </div>`;
 }
@@ -794,13 +884,17 @@ function saveMedForm(medId) {
 
   if (medId) {
     const med = state.meds.find(m => m.id === medId);
+    const oldEnd = med.endDate;
     Object.assign(med, { name, dose, unit, stock, lowDays, slots, endDate, note });
+    replan(med, oldEnd);
   } else {
-    state.meds.push({
+    const med = normalizeMed({
       id: uid(), name, dose, unit, stock, lowDays, slots, endDate, note,
       active: true,
       created: dateKey(new Date()),
     });
+    med.periods = firstPeriods(med, state.log);
+    state.meds.push(med);
   }
   saveState();
   closeModal();
@@ -887,7 +981,7 @@ function rxAskHtml(md) {
 }
 
 function rxCardHtml(it, i, md) {
-  const dup = it.name.trim() && state.meds.some(m => m.name.trim() === it.name.trim());
+  const dup = it.name.trim() && liveMeds().some(m => m.name.trim() === it.name.trim());
   const units = UNITS.includes(it.unit) ? UNITS : [...UNITS, it.unit];
   return `
     <section class="rx-item" id="rx-card-${i}">
@@ -1118,6 +1212,7 @@ function rxRegister() {
   // 하나라도 바꾸지 못하면(시작일이 없는 날짜 등) 일부만 저장되지 않게 전체를 멈춘다
   const meds = on.map(({ it }) => normalizeMed(Rx.toMed({ ...it, name: it.name.trim() }, md.startDate)));
   if (meds.some(m => !m)) { document.getElementById('rx-start').focus(); return; }
+  for (const m of meds) m.periods = firstPeriods(m, state.log);
   state.meds.push(...meds);
   saveState();
   closeModal();
@@ -1156,13 +1251,19 @@ function handleDelete(medId, btn) {
   if (deleteArm && deleteArm.medId === medId) {
     clearTimeout(deleteArm.timer);
     deleteArm = null;
-    state.meds = state.meds.filter(m => m.id !== medId);
+    // 지난 기록을 보여 주려고 약을 남겨 둔다. 보여 줄 날이 하루도 없으면 바로 지운다
+    const med = state.meds.find(m => m.id === medId);
+    if (med) {
+      med.deleted = true;
+      replan(med);
+      if (!med.periods.length) state.meds = state.meds.filter(m => m !== med);
+    }
     saveState();
     render();
     return;
   }
   if (deleteArm) clearTimeout(deleteArm.timer);
-  btn.textContent = '한 번 더 누르면 삭제';
+  btn.textContent = '한 번 더 누르면 삭제 (기록은 남음)';
   btn.classList.add('confirm-state');
   deleteArm = {
     medId,
@@ -1215,7 +1316,7 @@ function importData(file) {
       alert('이 파일은 복약 백업 파일이 아닌 것 같습니다.');
       return;
     }
-    const count = norm.meds.length;
+    const count = norm.meds.filter(m => !m.deleted).length;
     if (!confirm(`백업에서 약 ${count}개를 불러옵니다.\n현재 기기의 데이터는 백업 내용으로 덮어쓰여집니다. 계속할까요?`)) {
       return;
     }
@@ -1558,12 +1659,12 @@ document.addEventListener('click', (e) => {
     }
     case 'set-active': {
       const med = state.meds.find(m => m.id === el.dataset.med);
-      if (med) { med.active = el.dataset.val === '1'; saveState(); render(); }
+      if (med) { med.active = el.dataset.val === '1'; replan(med); saveState(); render(); }
       break;
     }
     case 'restart-med': {
       const med = state.meds.find(m => m.id === el.dataset.med);
-      if (med) { med.active = true; med.endDate = null; saveState(); render(); }
+      if (med) { med.active = true; med.endDate = null; replan(med); saveState(); render(); }
       break;
     }
     case 'cal-prev':
