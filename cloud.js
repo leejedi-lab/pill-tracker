@@ -8,7 +8,7 @@
  * CDN에서 동적으로 로드됩니다. 그래서 클라우드를 안 쓰는 사용자는
  * Firebase를 전혀 내려받지 않습니다.
  *
- * 데이터 구조: Firestore 문서  syncs/{동기화코드} = { meds, log, used, updatedAt }
+ * 데이터 구조: Firestore 문서  syncs/{동기화코드} = { meds, log, used, prn, updatedAt }
  * 인증: 익명 로그인(Anonymous Auth). 동기화 코드가 기기 간 공유의 비밀키 역할.
  *
  * 보안: 이 모듈은 단일 문서 접근(getDoc/onSnapshot/setDoc)만 사용하고
@@ -85,6 +85,7 @@ window.Cloud = (() => {
         meds: state.meds,
         log: state.log,
         used: state.used,
+        prn: state.prn,
         updatedAt: Date.now(),
       });
       setStatus('synced');

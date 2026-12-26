@@ -17,7 +17,7 @@ const SLOT_IDS = SLOTS.map(s => s.id);
 
 /* 앱 버전 / 배포일 — 새로 배포할 때마다 함께 갱신하세요.
    (sw.js의 CACHE_VERSION도 같이 올려야 기기에 새 버전이 반영됩니다.) */
-const APP_VERSION = '1.5.1';
+const APP_VERSION = '1.6.0';
 const BUILD_DATE = '2026-12-26';
 // 빌드 번호는 build.js가 정한다(손으로 고치지 않는다). 읽지 못하면 버전만 보인다.
 const VERSION_LABEL = Number.isInteger(window.BUILD_NUMBER)
@@ -25,12 +25,13 @@ const VERSION_LABEL = Number.isInteger(window.BUILD_NUMBER)
 
 /* ── 상태 ─────────────────────────── */
 // state.meds: [{ id, name, dose, unit, slots:[], stock, lowDays, endDate, note, active, created, periods, deleted }]
-//   note: 주의점(500자까지). slots가 비면 '필요할 때' 약 — 오늘 탭에는 뜨지 않는다.
+//   note: 주의점(500자까지). slots가 비면 '필요할 때' 약 — 오늘 탭 아래에 따로 나온다.
 // state.log:  { 'YYYY-MM-DD': { 'medId|slotId': timestamp } }
 // med.periods: [{ from, to|null, slots }] 언제 어느 시간에 먹었는지. 날짜별 대상 판단은 여기만 본다.
 //   slots·active·endDate를 바꾸면 반드시 replan(med)을 부른다. 지난 구간은 그대로 남는다.
 // med.deleted: 삭제한 약. 지난 기록을 보여 주려고 남겨 두며, 그 밖의 화면에서는 liveMeds()로 거른다.
 // state.used: { 'YYYY-MM-DD': { 'medId|slotId': 체크할 때 재고에서 실제로 뺀 수량 } }
+// state.prn:  { 'YYYY-MM-DD': { medId: [{ at: 먹은 시각, used: 재고에서 실제로 뺀 수량 }] } } '필요할 때' 약의 기록
 let state = loadState();
 
 /* UI 상태(보던 탭, 입력 중이던 모달)를 sessionStorage에 보존.
@@ -57,7 +58,7 @@ function loadState() {
       if (norm) return norm;
     }
   } catch (e) { /* 손상된 데이터는 초기화 */ }
-  return { meds: [], log: {}, used: {} };
+  return { meds: [], log: {}, used: {}, prn: {} };
 }
 
 /* ── 동기화 설정 ───────────────────────
@@ -135,6 +136,11 @@ function startOfMonth(d) {
 function shiftDate(baseKey, n) {
   const [y, m, d] = baseKey.split('-').map(Number);
   return dateKey(new Date(y, m - 1, d + n));
+}
+// 날짜 사이의 일수를 셀 때 쓰는 번호
+function dayNo(k) {
+  const [y, m, d] = k.split('-').map(Number);
+  return Date.UTC(y, m - 1, d) / 86400000;
 }
 function esc(s) {
   return String(s).replace(/[&<>"']/g, c => ({
@@ -214,9 +220,24 @@ function normalizeState(data) {
       if (Object.keys(clean).length) used[dk] = clean;
     }
   }
+  const prn = {};
+  if (data.prn && typeof data.prn === 'object') {
+    for (const [dk, day] of Object.entries(data.prn)) {
+      if (!DATE_RE.test(dk) || !day || typeof day !== 'object') continue;
+      const clean = {};
+      for (const [mid, list] of Object.entries(day)) {
+        if (!ID_RE.test(mid) || !Array.isArray(list)) continue;
+        const ok = list
+          .filter(r => r && typeof r === 'object' && Number.isFinite(r.at) && r.at > 0)
+          .map(r => ({ at: r.at, used: toInt(r.used, 0, 10000000, 0) }));
+        if (ok.length) clean[mid] = ok;
+      }
+      if (Object.keys(clean).length) prn[dk] = clean;
+    }
+  }
   // 복용 구간이 없던 예전 데이터(1.4.x 이하, 옛 백업)는 지금 설정으로 구간을 만든다
   for (const m of meds) if (!m.periods) m.periods = firstPeriods(m, log);
-  return { meds, log, used };
+  return { meds, log, used, prn };
 }
 
 /* ── 복용 구간 ─────────────────────── */
@@ -299,7 +320,6 @@ function remainingNeed(med) {
   if (!med.endDate) return Infinity;
   const today = dateKey(new Date());
   const start = med.created && med.created > today ? med.created : today;
-  const dayNo = k => { const [y, m, d] = k.split('-').map(Number); return Date.UTC(y, m - 1, d) / 86400000; };
   const days = Math.max(0, dayNo(med.endDate) - dayNo(start) + 1);
   const dayLog = state.log[today] || {};
   const taken = start === today ? med.slots.filter(s => dayLog[`${med.id}|${s}`]).length : 0;
@@ -342,6 +362,83 @@ function toggleDose(medId, slotId, dk) {
   }
   saveState();
   render();
+}
+
+/* ── 필요할 때 먹는 약의 기록 ──────────
+   시간을 정하지 않은 약은 log가 아니라 state.prn에 먹은 시각을 쌓는다. */
+function prnOf(medId, dk) {
+  return (state.prn[dk] && state.prn[dk][medId]) || [];
+}
+function hasPrn(medId) {
+  return Object.keys(state.prn).some(dk => prnOf(medId, dk).length);
+}
+function prnTimes(list) {
+  return list.map(r => {
+    const d = new Date(r.at);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  });
+}
+function takePrn(medId) {
+  const med = state.meds.find(m => m.id === medId);
+  if (!med) return false;
+  const dk = dateKey(new Date());
+  const list = prnOf(medId, dk);
+  const last = list[list.length - 1];
+  if (last && Math.abs(Date.now() - last.at) < 1500) return false; // 잘못 두 번 눌린 것은 한 번으로 친다
+  const amount = Math.min(med.stock, med.dose);
+  med.stock -= amount;
+  (state.prn[dk] = state.prn[dk] || {})[medId] = [...list, { at: Date.now(), used: amount }];
+  saveState();
+  render();
+  return true;
+}
+function undoPrn(medId) {
+  const med = state.meds.find(m => m.id === medId);
+  const dk = dateKey(new Date());
+  const list = prnOf(medId, dk);
+  if (!med || !list.length) return false;
+  med.stock += list.pop().used;
+  if (!list.length) delete state.prn[dk][medId];
+  if (!Object.keys(state.prn[dk]).length) delete state.prn[dk];
+  saveState();
+  render();
+  return true;
+}
+
+/* ── 마지막 백업 날짜 ──────────────────
+   이 기기에서 백업한 날이므로 state·백업 파일·클라우드에 넣지 않고 따로 저장한다.
+   backup = { last: 'YYYY-MM-DD'|null, snoozeUntil: 'YYYY-MM-DD'|null } */
+const BACKUP_KEY = 'pill-tracker-backup';
+const BACKUP_DAYS = 30;
+const SNOOZE_DAYS = 7;
+let backup = loadBackup();
+
+function loadBackup() {
+  let raw = null;
+  try { raw = JSON.parse(localStorage.getItem(BACKUP_KEY)); } catch (e) { /* 없는 것으로 본다 */ }
+  const date = v => (typeof v === 'string' && DATE_RE.test(v)) ? v : null;
+  return { last: date(raw && raw.last), snoozeUntil: date(raw && raw.snoozeUntil) };
+}
+function saveBackup(last, snoozeUntil) {
+  backup = { last, snoozeUntil };
+  localStorage.setItem(BACKUP_KEY, JSON.stringify(backup));
+  render();
+}
+function daysSince(dk) {
+  return Math.max(0, dayNo(dateKey(new Date())) - dayNo(dk));
+}
+/* 마지막 백업(없으면 가장 오래된 기록)에서 30일이 지났는지 */
+function backupDue() {
+  if (!liveMeds().length) return false;
+  if (backup.snoozeUntil && dateKey(new Date()) < backup.snoozeUntil) return false;
+  const base = backup.last || [...Object.keys(state.log).filter(dk => Object.keys(state.log[dk]).length), ...Object.keys(state.prn)].sort()[0];
+  return !!base && daysSince(base) >= BACKUP_DAYS;
+}
+function backupText() {
+  if (!backup.last) return '아직 백업하지 않았어요';
+  const [, m, d] = backup.last.split('-').map(Number);
+  const n = daysSince(backup.last);
+  return `마지막 백업: ${m}월 ${d}일 (${n === 0 ? '오늘' : `${n}일 전`})`;
 }
 
 /* ── 날짜별 복용 현황 ──────────────── */
@@ -443,6 +540,37 @@ const ADD_BTNS = `
          <button class="btn-outline" data-action="rx-open">${CAMERA_SVG}약봉투로 추가</button>
        </div>`;
 
+/* ── 렌더링: 필요할 때 먹는 약 ─────────── */
+function prnSectionHtml(dk) {
+  const meds = liveMeds().filter(m => !m.slots.length && medStatus(m) === 'active' && !(m.created && m.created > dk));
+  if (!meds.length) return '';
+  return `
+    <section class="prn">
+      <h2>필요할 때</h2>
+      ${meds.map(m => {
+        const times = prnTimes(prnOf(m.id, dk));
+        return `
+          <div class="prn-item">
+            <div class="prn-row">
+              <span class="tl-body">
+                <span class="tl-info">
+                  <span class="tl-name">${esc(m.name)}</span>
+                  ${m.note ? `<span class="tl-note">${esc(m.note)}</span>` : ''}
+                </span>
+                <span class="tl-meta">${m.dose}${esc(m.unit)} · <span class="num">${m.stock}</span>${esc(m.unit)} 남음</span>
+              </span>
+              <button class="pill primary" data-action="prn-take" data-med="${m.id}" data-date="${dk}" aria-label="${esc(m.name)} 지금 먹음">지금 먹음</button>
+            </div>
+            ${times.length ? `
+              <div class="prn-log">
+                <span>오늘 <span class="num">${times.length}</span>회 · <span class="num">${times.join(', ')}</span></span>
+                <button class="prn-undo" data-action="prn-undo" data-med="${m.id}" data-date="${dk}">마지막 기록 취소</button>
+              </div>` : ''}
+          </div>`;
+      }).join('')}
+    </section>`;
+}
+
 /* ── 렌더링: 오늘 탭 ───────────────── */
 // 다 먹은 시간대는 접는다. 여기 든 시간대만 펴 둔다.
 // 방금 체크한 시간대도 넣는다 — 누르자마자 접히면 다음 약이 손가락 밑으로 올라와 잘못 눌린다.
@@ -469,8 +597,9 @@ function renderToday() {
 
   // 오늘 복용 대상(활성 + 기간 내) 약만 집계
   const todayMeds = liveMeds().filter(m => slotsOn(m, tk).length);
+  const prnHtml = prnSectionHtml(tk);
   if (todayMeds.length === 0) {
-    view.innerHTML = `
+    view.innerHTML = prnHtml ? `<div class="empty-state small">오늘 정해진 시간에 먹을 약은 없어요.</div>${prnHtml}` : `
       <div class="empty-state">
         오늘 복용 예정인 약이 없어요.<br>
         <b>내 약</b> 탭에서 약을 추가하거나 활성화해 주세요.
@@ -527,7 +656,7 @@ function renderToday() {
     });
   }).join('');
 
-  view.innerHTML = `${prog}<div class="tl tl-today">${tl}</div>`;
+  view.innerHTML = `${prog}<div class="tl tl-today">${tl}</div>${prnHtml}`;
 }
 
 /* ── 렌더링: 내 약 탭 ──────────────── */
@@ -615,8 +744,19 @@ function renderMeds() {
              ${restHtml}
            </div>` : '');
 
+  const backupNotice = backupDue() ? `
+      <section class="notice">
+        <b>${backup.last ? `백업한 지 ${daysSince(backup.last)}일이 지났어요` : '아직 백업하지 않았어요'}</b>
+        <span>복약 기록은 이 기기에만 있어요. 백업 파일을 만들어 두세요.</span>
+        <div class="sec-btns">
+          <button class="pill primary" data-action="export-data">백업 내보내기</button>
+          <button class="pill" data-action="backup-later">나중에</button>
+        </div>
+      </section>` : '';
+
   view.innerHTML =
-      ADD_BTNS
+      backupNotice
+    + ADD_BTNS
     + html
     + syncCardHtml()
     + `<section class="sec">
@@ -626,6 +766,7 @@ function renderMeds() {
            <b>iCloud Drive(파일 앱)</b>에 저장해 두면, 기기를 바꾸거나
            실수로 데이터가 지워져도 안전하게 복원할 수 있어요.
          </div>
+         <div class="backup-last">${backupText()}</div>
          <div class="sec-btns">
            <button class="pill" data-action="export-data">백업 내보내기</button>
            <button class="pill" data-action="import-data">백업 가져오기</button>
@@ -681,10 +822,11 @@ function renderHistory() {
   const selLog = state.log[selectedDate] || {};
   const isFuture = selectedDate > todayK;
   const isPast = selectedDate < todayK;
+  const prnMeds = state.meds.filter(m => prnOf(m.id, selectedDate).length);
   let detail = '';
-  if (selMeds.length === 0) {
+  if (selMeds.length === 0 && prnMeds.length === 0) {
     detail = `<div class="empty-state small">이 날짜의 기록이 없습니다.</div>`;
-  } else {
+  } else if (selMeds.length) {
     const groups = SLOTS
       .map(slot => ({ slot, meds: selMeds.filter(m => slotsOn(m, selectedDate).includes(slot.id)) }))
       .filter(g => g.meds.length);
@@ -701,6 +843,21 @@ function renderHistory() {
         downDone: false,
       });
     }).join('')}</div>`;
+  }
+  // 필요할 때 먹은 약은 보여 주기만 한다. 달력의 점에는 넣지 않는다
+  if (prnMeds.length) {
+    detail += `
+      <section class="prn">
+        <h3>필요할 때</h3>
+        ${prnMeds.map(m => {
+          const times = prnTimes(prnOf(m.id, selectedDate));
+          return `
+            <div class="tl-row">
+              <span class="tl-info"><span class="tl-name">${esc(m.name)}</span>${m.deleted ? '<span class="tl-note">삭제한 약</span>' : ''}</span>
+              <span class="prn-times"><span class="num">${times.length}</span>회 · <span class="num">${times.join(', ')}</span></span>
+            </div>`;
+        }).join('')}
+      </section>`;
   }
 
   const wd = WEEKDAYS[new Date(selectedDate + 'T00:00:00').getDay()];
@@ -752,7 +909,7 @@ function openMedForm(med, draft) {
                       data-action="slot-toggle" data-slot="${s.id}">${s.label}</button>
             `).join('')}
           </div>
-          <div class="slot-hint" id="slot-hint"${m.slots.length ? ' style="display:none"' : ''}>복용 시간을 고르지 않으면 오늘 탭에 뜨지 않아요</div>
+          <div class="slot-hint" id="slot-hint"${m.slots.length ? ' style="display:none"' : ''}>복용 시간을 고르지 않으면 "필요할 때" 먹는 약으로 저장돼요</div>
         </div>
         <div class="field-row">
           <div class="field">
@@ -1279,7 +1436,7 @@ function handleDelete(medId, btn) {
     if (med) {
       med.deleted = true;
       replan(med);
-      if (!med.periods.length) state.meds = state.meds.filter(m => m !== med);
+      if (!med.periods.length && !hasPrn(med.id)) state.meds = state.meds.filter(m => m !== med);
     }
     saveState();
     render();
@@ -1306,6 +1463,7 @@ async function exportData() {
     if (navigator.canShare({ files: [file] })) {
       try {
         await navigator.share({ files: [file], title: '복약 백업' });
+        saveBackup(dateKey(new Date()), null);
         return;
       } catch (e) {
         if (e && e.name === 'AbortError') return; // 사용자가 취소
@@ -1322,6 +1480,7 @@ async function exportData() {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+  saveBackup(dateKey(new Date()), null);
 }
 
 function importData(file) {
@@ -1562,6 +1721,23 @@ document.addEventListener('click', (e) => {
       }
       openSlots.add(el.dataset.slot);
       toggleWithNotice(el);
+      break;
+    case 'prn-take':
+    case 'prn-undo': {
+      if (el.dataset.date !== dateKey(new Date())) {
+        refreshIfNewDay();
+        alert('날짜가 바뀌어 오늘 화면을 새로 열었어요.');
+        break;
+      }
+      const name = el.closest('.prn-item').querySelector('.tl-name').textContent;
+      const take = action === 'prn-take';
+      if (take ? takePrn(el.dataset.med) : undoPrn(el.dataset.med)) {
+        document.getElementById('sr-status').textContent = `${name}, ${take ? '먹음으로 기록함' : '마지막 기록 취소함'}`;
+      }
+      break;
+    }
+    case 'backup-later':
+      saveBackup(backup.last, shiftDate(dateKey(new Date()), SNOOZE_DAYS));
       break;
     case 'fold-slot':
       if (!openSlots.delete(el.dataset.slot)) openSlots.add(el.dataset.slot);
