@@ -52,6 +52,9 @@ button { font-family: inherit; border: none; background: none; cursor: pointer; 
 input, select, textarea { font-family: inherit; font-size: 16px; color: inherit; }
 .num { font-family: var(--num); font-variant-numeric: tabular-nums; }
 
+/* 화면에는 안 보이고 화면 읽기 기능에만 읽히는 글 */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
 /* ── 헤더 ───────────────────────── */
 .app-header {
   position: sticky;
@@ -84,6 +87,7 @@ main {
 }
 
 .empty-state { text-align: center; padding: 64px 20px; color: var(--muted); line-height: 1.7; word-break: keep-all; }
+.empty-state .add-btns { margin: 20px 0 0; color: var(--ink); }
 .empty-state.small { padding: 24px; font-size: 0.9rem; }
 
 /* ── 오늘 탭: 진행 카드 ─────────────── */
@@ -146,10 +150,13 @@ main {
 .tl-sec.next .tl-row { min-height: 58px; }
 .tl-sec.last .tl-row:last-child { border-bottom: 1px solid var(--line); }
 button.tl-row:active { opacity: 0.6; }
+/* 약 이름의 가장 긴 낱말이 들어갈 폭이 없으면 수량이 이름 아래 줄로 내려간다 */
+.tl-body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
+.tl-body .tl-info { min-width: auto; max-width: 100%; }
 .tl-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.tl-name { font-size: 16px; }
+.tl-name { font-size: 16px; word-break: keep-all; overflow-wrap: break-word; }
 .tl-row.bold .tl-name { font-weight: 700; }
-.tl-note { font-size: 12px; color: var(--muted); line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-note { width: 0; min-width: 100%; font-size: 12px; color: var(--muted); line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-meta { font-size: 12.5px; color: var(--muted); flex-shrink: 0; }
 .tl-meta.low { color: var(--warn); font-weight: 700; }
 .tl-status { font-size: 12.5px; color: var(--muted); flex-shrink: 0; }
@@ -200,8 +207,8 @@ button.tl-row:active { opacity: 0.6; }
 .med-item.open + .med-item { border-top-color: transparent; }
 .med-row { display: flex; flex-direction: column; gap: 8px; width: 100%; min-height: 44px; padding: 14px 0; }
 .med-item.open .med-row { padding-bottom: 10px; }
-.med-line { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
-.med-name { font-size: 17px; font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+.med-line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 10px; }
+.med-name { flex: 1; max-width: 100%; font-size: 17px; font-weight: 700; word-break: keep-all; overflow-wrap: break-word; }
 .med-qty { font-size: 12.5px; color: var(--muted); flex-shrink: 0; }
 .med-qty .num { font-size: 17px; font-weight: 700; color: var(--ink); }
 .med-qty.low { color: var(--warn); font-weight: 700; }
@@ -274,10 +281,10 @@ button.tl-row:active { opacity: 0.6; }
   border-bottom: 1px solid var(--line);
 }
 .cal-wd { height: 28px; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); }
-.cal-day { width: 100%; height: 50px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.cal-day { width: 100%; height: 54px; display: flex; flex-direction: column; align-items: center; gap: 7px; text-align: center; }
 .cal-day .cn {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -374,12 +381,13 @@ button.tl-row:active { opacity: 0.6; }
   width: 100%;
   height: 48px;
   padding: 0 14px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--ctrl);
   border-radius: 12px;
   background: var(--surface);
   outline: none;
 }
-.field textarea { height: auto; padding: 12px 14px; line-height: 1.5; resize: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; }
+.field textarea { height: auto; padding: 12px 14px; line-height: 1.5; resize: none; }
+.field textarea.code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; }
 .field textarea.plain { font-family: inherit; font-size: 0.9rem; }
 .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--ink); }
 
@@ -403,7 +411,7 @@ button.tl-row:active { opacity: 0.6; }
 .period-chips { display: flex; gap: 6px; margin: 10px 0 12px; }
 .chip-btn {
   flex: 1;
-  height: 36px;
+  height: 44px;
   border-radius: 999px;
   border: 1px solid var(--ctrl);
   font-size: 13px;
@@ -496,7 +504,7 @@ button.tl-row:active { opacity: 0.6; }
   padding: 12px 14px;
   line-height: 1.5;
   resize: none;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--ctrl);
   border-radius: 12px;
   background: var(--surface);
   outline: none;

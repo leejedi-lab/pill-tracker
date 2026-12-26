@@ -17,7 +17,7 @@ const SLOT_IDS = SLOTS.map(s => s.id);
 
 /* 앱 버전 / 배포일 — 새로 배포할 때마다 함께 갱신하세요.
    (sw.js의 CACHE_VERSION도 같이 올려야 기기에 새 버전이 반영됩니다.) */
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.5.1';
 const BUILD_DATE = '2026-12-26';
 // 빌드 번호는 build.js가 정한다(손으로 고치지 않는다). 읽지 못하면 버전만 보인다.
 const VERSION_LABEL = Number.isInteger(window.BUILD_NUMBER)
@@ -411,15 +411,37 @@ function tlSection(o) {
 function doseRowHtml(m, slotId, done, dk) {
   const low = isLow(m);
   return `
-    <button class="tl-row${done ? ' done' : ''}" data-action="toggle" data-med="${m.id}" data-slot="${slotId}" data-date="${dk}">
-      <span class="tl-info">
-        <span class="tl-name">${esc(m.name)}</span>
-        ${m.note ? `<span class="tl-note">${esc(m.note)}</span>` : ''}
+    <button class="tl-row${done ? ' done' : ''}" data-action="toggle" data-med="${m.id}" data-slot="${slotId}" data-date="${dk}"
+            role="checkbox" aria-checked="${done}">
+      <span class="tl-body">
+        <span class="tl-info">
+          <span class="tl-name">${esc(m.name)}</span>
+          ${m.note ? `<span class="tl-note">${esc(m.note)}</span>` : ''}
+        </span>
+        <span class="tl-meta${low ? ' low' : ''}">${m.dose}${esc(m.unit)} · <span class="num">${m.stock}</span>${esc(m.unit)} 남음</span>
       </span>
-      <span class="tl-meta${low ? ' low' : ''}">${m.dose}${esc(m.unit)} · <span class="num">${m.stock}</span>${esc(m.unit)} 남음</span>
       <span class="tl-box${done ? ' on' : ''}">${done ? CHECK_SVG : ''}</span>
     </button>`;
 }
+
+// 체크하면 화면을 통째로 다시 그리므로, 화면 읽기 기능에 결과를 따로 알리고 포커스를 되돌린다
+function toggleWithNotice(el, dk) {
+  const { action, med, slot } = el.dataset;
+  const hadFocus = document.activeElement === el;
+  const name = el.querySelector('.tl-name').textContent;
+  const checked = el.getAttribute('aria-checked') !== 'true';
+  toggleDose(med, slot, dk);
+  // 지금 설정에 없는 시간의 체크를 풀면 줄이 사라진다
+  const row = view.querySelector(`[data-action="${action}"][data-med="${med}"][data-slot="${slot}"]`);
+  if (row && hadFocus) row.focus({ preventScroll: true });
+  document.getElementById('sr-status').textContent = `${name}, ${checked ? '체크함' : '체크 해제함'}`;
+}
+
+const ADD_BTNS = `
+      <div class="add-btns">
+         <button class="btn-accent" data-action="add">${PLUS_SVG}약 추가</button>
+         <button class="btn-outline" data-action="rx-open">${CAMERA_SVG}약봉투로 추가</button>
+       </div>`;
 
 /* ── 렌더링: 오늘 탭 ───────────────── */
 // 다 먹은 시간대는 접는다. 여기 든 시간대만 펴 둔다.
@@ -436,7 +458,8 @@ function renderToday() {
     view.innerHTML = `
       <div class="empty-state">
         아직 등록된 약이 없습니다.<br>
-        <b>내 약</b> 탭에서 복용 중인 약을 추가해 주세요.
+        복용 중인 약을 추가해 주세요.
+        ${ADD_BTNS}
       </div>`;
     return;
   }
@@ -593,10 +616,7 @@ function renderMeds() {
            </div>` : '');
 
   view.innerHTML =
-      `<div class="add-btns">
-         <button class="btn-accent" data-action="add">${PLUS_SVG}약 추가</button>
-         <button class="btn-outline" data-action="rx-open">${CAMERA_SVG}약봉투로 추가</button>
-       </div>`
+      ADD_BTNS
     + html
     + syncCardHtml()
     + `<section class="sec">
@@ -623,7 +643,8 @@ function histRowHtml(m, slotId, took, past) {
       ${past === null ? '<span class="tl-status">예정</span>' : missed ? '<span class="tl-status no">안 먹음</span>' : ''}
       <span class="tl-box${took ? ' on' : missed ? ' warn' : ''}">${took ? CHECK_SVG : ''}</span>`;
   const cls = `tl-row${missed ? ' bold' : ''}`;
-  return locked ? `<div class="${cls}">${inner}</div>` : `<button class="${cls}"${attrs}>${inner}</button>`;
+  const aria = ` role="checkbox" aria-checked="${took}"`;
+  return locked ? `<div class="${cls}"${aria} aria-disabled="true">${inner}</div>` : `<button class="${cls}"${attrs}${aria}>${inner}</button>`;
 }
 
 function renderHistory() {
@@ -646,9 +667,11 @@ function renderHistory() {
     const dk = dateKey(new Date(y, mo, d));
     const st = dayStatus(dk);
     const dotCls = { full: 'full', partial: 'part', missed: 'miss' }[st];
+    const stText = { full: ', 모두 복용', partial: ', 일부 복용', missed: ', 안 먹음' }[st] || '';
     cells += `
       <button class="cal-day${dk > todayK ? ' future' : ''}${dk === selectedDate ? ' selected' : ''}${dk === todayK ? ' today-mark' : ''}"
-              data-action="pick-day" data-date="${dk}">
+              data-action="pick-day" data-date="${dk}"
+              aria-label="${mo + 1}월 ${d}일${dk === todayK ? ', 오늘' : ''}${stText}" aria-pressed="${dk === selectedDate}">
         <span class="cn">${d}</span><span class="ct${dotCls ? ' ' + dotCls : ''}"></span>
       </button>`;
   }
@@ -1436,7 +1459,7 @@ function openSyncModal(draft) {
         </div>
         <div class="field">
           <label for="f-fbconfig">Firebase 설정</label>
-          <textarea id="f-fbconfig" rows="6" placeholder='{ "apiKey": "...", "authDomain": "...", "projectId": "...", "appId": "..." }'>${esc(ui.modal.config)}</textarea>
+          <textarea id="f-fbconfig" class="code" rows="6" placeholder='{ "apiKey": "...", "authDomain": "...", "projectId": "...", "appId": "..." }'>${esc(ui.modal.config)}</textarea>
         </div>
         <div class="field">
           <label for="f-synccode">다른 기기에서 쓰던 동기화 코드가 있나요? (없으면 비워두세요)</label>
@@ -1538,14 +1561,14 @@ document.addEventListener('click', (e) => {
         break;
       }
       openSlots.add(el.dataset.slot);
-      toggleDose(el.dataset.med, el.dataset.slot);
+      toggleWithNotice(el);
       break;
     case 'fold-slot':
       if (!openSlots.delete(el.dataset.slot)) openSlots.add(el.dataset.slot);
       render();
       break;
     case 'toggle-history':
-      toggleDose(el.dataset.med, el.dataset.slot, selectedDate);
+      toggleWithNotice(el, selectedDate);
       break;
     case 'add':
       openMedForm(null);
